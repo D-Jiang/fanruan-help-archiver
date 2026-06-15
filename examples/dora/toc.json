@@ -1,0 +1,594 @@
+[
+  {
+    "order": 0,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "更新动态",
+    "type": "category",
+    "children": [
+      {
+        "order": 1,
+        "level": 2,
+        "did": "53",
+        "href": "doc-view-53.html",
+        "title": "更新日志索引",
+        "type": "article"
+      },
+      {
+        "order": 2,
+        "level": 2,
+        "did": "55",
+        "href": "doc-view-55.html",
+        "title": "V0.7更新日志",
+        "type": "article"
+      },
+      {
+        "order": 3,
+        "level": 2,
+        "did": "3",
+        "href": "doc-view-3.html",
+        "title": "V0.6更新日志",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 4,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "产品简介",
+    "type": "category",
+    "children": [
+      {
+        "order": 5,
+        "level": 2,
+        "did": "2",
+        "href": "doc-view-2.html",
+        "title": "Dora平台简介",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 6,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "快速入门",
+    "type": "category",
+    "children": [
+      {
+        "order": 7,
+        "level": 2,
+        "did": "13",
+        "href": "doc-view-13.html",
+        "title": "工作台介绍",
+        "type": "article"
+      },
+      {
+        "order": 8,
+        "level": 2,
+        "did": "5",
+        "href": "doc-view-5.html",
+        "title": "使用Agent",
+        "type": "article"
+      },
+      {
+        "order": 9,
+        "level": 2,
+        "did": "14",
+        "href": "doc-view-14.html",
+        "title": "行政考勤数据助手",
+        "type": "article"
+      },
+      {
+        "order": 10,
+        "level": 2,
+        "did": "15",
+        "href": "doc-view-15.html",
+        "title": "全国市场潜量洞察报告员",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 11,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "————构建流程————",
+    "type": "separator"
+  },
+  {
+    "order": 12,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "模型配置",
+    "type": "category",
+    "children": [
+      {
+        "order": 13,
+        "level": 2,
+        "did": "12",
+        "href": "doc-view-12.html",
+        "title": "添加模型",
+        "type": "article"
+      },
+      {
+        "order": 14,
+        "level": 2,
+        "did": "26",
+        "href": "doc-view-26.html",
+        "title": "推荐大模型",
+        "type": "article"
+      },
+      {
+        "order": 15,
+        "level": 2,
+        "did": "28",
+        "href": "doc-view-28.html",
+        "title": "模型资源配置",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 16,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "数据接入",
+    "type": "category",
+    "children": [
+      {
+        "order": 17,
+        "level": 2,
+        "did": "9",
+        "href": "doc-view-9.html",
+        "title": "数据",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 18,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "知识规则",
+    "type": "category",
+    "children": [
+      {
+        "order": 19,
+        "level": 2,
+        "did": "10",
+        "href": "doc-view-10.html",
+        "title": "知识",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 20,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "技能编排",
+    "type": "category",
+    "children": [
+      {
+        "order": 21,
+        "level": 2,
+        "did": "19",
+        "href": "doc-view-19.html",
+        "title": "技能介绍",
+        "type": "article"
+      },
+      {
+        "order": 22,
+        "level": 2,
+        "did": "8",
+        "href": "doc-view-8.html",
+        "title": "自定义技能",
+        "type": "article"
+      },
+      {
+        "order": 23,
+        "level": 2,
+        "did": "33",
+        "href": "doc-view-33.html",
+        "title": "数据查询与分析类技能对比",
+        "type": "article"
+      },
+      {
+        "order": 24,
+        "level": 2,
+        "did": "37",
+        "href": "doc-view-37.html",
+        "title": "仪表板检索",
+        "type": "article"
+      },
+      {
+        "order": 25,
+        "level": 2,
+        "did": "32",
+        "href": "doc-view-32.html",
+        "title": "FR报表查询",
+        "type": "article"
+      },
+      {
+        "order": 26,
+        "level": 2,
+        "did": "41",
+        "href": "doc-view-41.html",
+        "title": "报告生成类技能对比",
+        "type": "article"
+      },
+      {
+        "order": 27,
+        "level": 2,
+        "did": "50",
+        "href": "doc-view-50.html",
+        "title": "PPTX模板填充",
+        "type": "article"
+      },
+      {
+        "order": 28,
+        "level": 2,
+        "did": "21",
+        "href": "doc-view-21.html",
+        "title": "AI固定报告",
+        "type": "article"
+      },
+      {
+        "order": 29,
+        "level": 2,
+        "did": "34",
+        "href": "doc-view-34.html",
+        "title": "图表可视化",
+        "type": "article"
+      },
+      {
+        "order": 30,
+        "level": 2,
+        "did": "42",
+        "href": "doc-view-42.html",
+        "title": "对话订阅",
+        "type": "article"
+      },
+      {
+        "order": 31,
+        "level": 2,
+        "did": "56",
+        "href": "doc-view-56.html",
+        "title": "智能搭建Agent",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 32,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "Agent创建",
+    "type": "category",
+    "children": [
+      {
+        "order": 33,
+        "level": 2,
+        "did": "16",
+        "href": "doc-view-16.html",
+        "title": "Agent列表",
+        "type": "article"
+      },
+      {
+        "order": 34,
+        "level": 2,
+        "did": "4",
+        "href": "doc-view-4.html",
+        "title": "创建Agent",
+        "type": "article"
+      },
+      {
+        "order": 35,
+        "level": 2,
+        "did": "17",
+        "href": "doc-view-17.html",
+        "title": "封装Agent",
+        "type": "article"
+      },
+      {
+        "order": 36,
+        "level": 2,
+        "did": "29",
+        "href": "doc-view-29.html",
+        "title": "定时任务",
+        "type": "article"
+      },
+      {
+        "order": 37,
+        "level": 2,
+        "did": null,
+        "href": null,
+        "title": "Agent对接IM工具",
+        "type": "category",
+        "children": [
+          {
+            "order": 38,
+            "level": 3,
+            "did": "38",
+            "href": "doc-view-38.html",
+            "title": "IM工具对接",
+            "type": "article"
+          },
+          {
+            "order": 39,
+            "level": 3,
+            "did": "58",
+            "href": "doc-view-58.html",
+            "title": "对接企业微信机器人",
+            "type": "article"
+          },
+          {
+            "order": 40,
+            "level": 3,
+            "did": "57",
+            "href": "doc-view-57.html",
+            "title": "对接飞书机器人",
+            "type": "article"
+          }
+        ]
+      },
+      {
+        "order": 41,
+        "level": 2,
+        "did": "18",
+        "href": "doc-view-18.html",
+        "title": "首轮推荐问题",
+        "type": "article"
+      },
+      {
+        "order": 42,
+        "level": 2,
+        "did": null,
+        "href": null,
+        "title": "使用技巧篇",
+        "type": "category",
+        "children": [
+          {
+            "order": 43,
+            "level": 3,
+            "did": "61",
+            "href": "doc-view-61.html",
+            "title": "如何优化配置提升html报告性能",
+            "type": "article"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "order": 44,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "————高级功能————",
+    "type": "separator"
+  },
+  {
+    "order": 45,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "Agent监管",
+    "type": "category",
+    "children": [
+      {
+        "order": 46,
+        "level": 2,
+        "did": "6",
+        "href": "doc-view-6.html",
+        "title": "使用概览",
+        "type": "article"
+      },
+      {
+        "order": 47,
+        "level": 2,
+        "did": "11",
+        "href": "doc-view-11.html",
+        "title": "会话记录",
+        "type": "article"
+      },
+      {
+        "order": 48,
+        "level": 2,
+        "did": "46",
+        "href": "doc-view-46.html",
+        "title": "定时任务（监管）",
+        "type": "article"
+      },
+      {
+        "order": 49,
+        "level": 2,
+        "did": "40",
+        "href": "doc-view-40.html",
+        "title": "监管日志",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 50,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "开放集成",
+    "type": "category",
+    "children": [
+      {
+        "order": 51,
+        "level": 2,
+        "did": "20",
+        "href": "doc-view-20.html",
+        "title": "开放集成介绍",
+        "type": "article"
+      },
+      {
+        "order": 52,
+        "level": 2,
+        "did": "39",
+        "href": "doc-view-39.html",
+        "title": "外接MCP",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 53,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "————平台管理————",
+    "type": "separator"
+  },
+  {
+    "order": 54,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "用户管理",
+    "type": "category",
+    "children": [
+      {
+        "order": 55,
+        "level": 2,
+        "did": "43",
+        "href": "doc-view-43.html",
+        "title": "所有用户",
+        "type": "article"
+      },
+      {
+        "order": 56,
+        "level": 2,
+        "did": "44",
+        "href": "doc-view-44.html",
+        "title": "用户类型",
+        "type": "article"
+      },
+      {
+        "order": 57,
+        "level": 2,
+        "did": "30",
+        "href": "doc-view-30.html",
+        "title": "IM用户映射",
+        "type": "article"
+      },
+      {
+        "order": 58,
+        "level": 2,
+        "did": "52",
+        "href": "doc-view-52.html",
+        "title": "企业微信机器人-应用对接",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 59,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "权限管理",
+    "type": "category",
+    "children": [
+      {
+        "order": 60,
+        "level": 2,
+        "did": "45",
+        "href": "doc-view-45.html",
+        "title": "权限分配",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 61,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "部署运维",
+    "type": "category",
+    "children": [
+      {
+        "order": 62,
+        "level": 2,
+        "did": "64",
+        "href": "doc-view-64.html",
+        "title": "部署Data Agent（已部署使用过FineChatBI版本）",
+        "type": "article"
+      },
+      {
+        "order": 63,
+        "level": 2,
+        "did": "62",
+        "href": "doc-view-62.html",
+        "title": "部署Data Agent（未部署使用过FineChaBI版本）",
+        "type": "article"
+      },
+      {
+        "order": 64,
+        "level": 2,
+        "did": "63",
+        "href": "doc-view-63.html",
+        "title": "升级Data Agent",
+        "type": "article"
+      },
+      {
+        "order": 65,
+        "level": 2,
+        "did": "47",
+        "href": "doc-view-47.html",
+        "title": "大模型问题排查指南",
+        "type": "article"
+      },
+      {
+        "order": 66,
+        "level": 2,
+        "did": "48",
+        "href": "doc-view-48.html",
+        "title": "常见问题排查",
+        "type": "article"
+      }
+    ]
+  },
+  {
+    "order": 67,
+    "level": 1,
+    "did": null,
+    "href": null,
+    "title": "最佳实践",
+    "type": "category",
+    "children": [
+      {
+        "order": 68,
+        "level": 2,
+        "did": "59",
+        "href": "doc-view-59.html",
+        "title": "人才画像盘点Agent",
+        "type": "article"
+      },
+      {
+        "order": 69,
+        "level": 2,
+        "did": "60",
+        "href": "doc-view-60.html",
+        "title": "门店经营看板Agent",
+        "type": "article"
+      }
+    ]
+  }
+]

@@ -72,6 +72,7 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 - `references/fanruan-platform.md` — 站点结构详解（ExtJS 树、jstree JSON、data-original、`content_1.wordcut` 正文容器、URL 规律、各产品 slug），换产品或排查抓取问题时读它。
 - `scripts/build_toc.py` — 原始 jstree JSON → 嵌套 `toc.json`（扁平/层级、article/category/separator 分类）。
 - `scripts/archive.py` — 端到端构建器（抓取→素材优化→HTML 站+ZIP→合集 PDF）。
+- `examples/` — 真实样例：`dora/toc.json`（Dora 实跑的完整 51 篇目录树，可直接喂 `archive.py` 跑全量，也是"正确 toc 长什么样"的参照）、`dora/toc-demo-2.json`（两篇示范精简 toc，几十秒端到端验证整条链路）、`README.md`（Dora 参考运行的结论与复现命令）。换产品或验证链路时先看它。
 
 ## 验收（务必真机验证，需检查性能）
 

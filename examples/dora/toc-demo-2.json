@@ -1,0 +1,28 @@
+[
+  {
+    "order": 0,
+    "title": "快速入门",
+    "level": 1,
+    "did": null,
+    "href": null,
+    "type": "category",
+    "children": [
+      {
+        "order": 1,
+        "title": "工作台介绍",
+        "level": 2,
+        "did": "13",
+        "href": "doc-view-13.html",
+        "type": "article"
+      },
+      {
+        "order": 2,
+        "title": "行政考勤数据助手",
+        "level": 2,
+        "did": "14",
+        "href": "doc-view-14.html",
+        "type": "article"
+      }
+    ]
+  }
+]
