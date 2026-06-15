@@ -1,0 +1,47 @@
+# 帆软帮助平台结构详解（抓取层）
+
+`help.fanruan.com` 下各产品文档共用同一套技术栈：**ExtJS 3 目录树 + jQuery lazyload + 服务端渲染正文**。换产品只需换 `<product>` slug。
+
+## 产品 slug（URL 路径段）
+
+| 产品 | slug | 首页 |
+|---|---|---|
+| Dora / Data Agent | `dora`（站内链接有时用别名 `dataagent`） | https://help.fanruan.com/dora/ |
+| FineBI | `finebi`（旧版 `finebi6.X`） | https://help.fanruan.com/finebi/ |
+| FineReport | `finereport` | https://help.fanruan.com/finereport/ |
+| FineOps | `fineops` | https://help.fanruan.com/fineops/ |
+| FineDataLink | `finedatalink` | https://help.fanruan.com/finedatalink/ |
+
+> 换产品前，先在浏览器打开其首页确认 slug 与 jstree 文件名（个别产品命名可能略有差异）。
+
+## 目录树
+
+- **数据源**：`GET /<product>/core/data/jstree_<product>.json`（首页用 `$.ajax` 同步加载）。
+- **坑**：纯 curl / requests / Invoke-WebRequest 请求该 JSON **返回空 body**（服务端对非浏览器/缺会话返回空）。→ 用**浏览器同源 fetch**：
+  ```js
+  fetch('/'+P+'/core/data/jstree_'+P+'.json?'+Date.now(),{headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.text())
+  ```
+- **退路**（同源 fetch 也被挡时）：读 ExtJS 内存模型——
+  ```js
+  let tp; Ext.ComponentMgr.all.each(c=>{ if(c.getRootNode&&c.getRootNode()) tp=c; });
+  // 递归 tp.getRootNode().childNodes；每个 node.attributes 有 text / href / did
+  ```
+- **节点字段**：`text`（标题，可能含 HTML 需清洗）、`did`（文档号）、`href`（`doc-view-<did>.html`，分类/分隔节点无 href）、`children`（嵌套=层级）、`leaf`。
+- **节点类型**：有 `href` 的是 **article**；无 href 的纯文字分组是 **category**；形如 `————xxx————` 的是 **separator**。category/separator 在 PDF 书签和 HTML 侧边栏里仍作为**层级**保留。
+- **顺序**：以树的遍历顺序为准，**不要用 doc-view 的数字大小排序**（数字与目录顺序无关）。
+
+## 正文页
+
+- **URL**：`https://help.fanruan.com/<product>/doc-view-<did>.html`，**服务端渲染，curl/requests 直接能抓**（不必用浏览器）。
+- **标题**：页面 `<h1>`。
+- **正文容器**：`div.content_1.wordcut`（也可能只有 `.content_1`）。取其内部 HTML，丢弃 `<script>/<style>`。
+- **图片懒加载（关键坑）**：正文 `<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。用 `urljoin(page_url, data-original)` 补全。GIF 路径形如 `/<product>/uploads/YYYYMMDD/xxxxx.gif`。图片**无防盗链**，直接 GET 即可。
+- **内部链接**：正文里指向其它文章是绝对 URL（含锚点 `#xxx`）；同站可能用 `dataagent` 作为 `dora` 别名路径；也常有指向**其它产品**（finebi/fineops…）的链接——那些保留外链。
+
+## 复杂表格
+
+部分文章有 rowspan/colspan 合并单元格的表格，markdownify 转 markdown 会错位。→ HTML/PDF 渲染时**保留原始 HTML 表格**，不要转成 markdown 表格再渲染。
+
+## 已知规模参考（Dora，2026-06）
+
+70 节点 / 51 篇文章 / 69 个 GIF（最大单个 ~22MB）。其它产品文档量可能大得多（finebi/finereport 成百上千篇），注意抓取节流（每篇间隔 0.3–1s）与磁盘占用。

@@ -1,0 +1,67 @@
+# 构建规则（权威 · HTML 与 PDF）
+
+> 改动构建行为前先读本文件。所有规则都来自多轮真机验收，禁止项是踩过的坑。
+
+## 共享资源优化流水线（ffmpeg）
+
+对每张原图生成外部变体
+
+- GIF → **MP4**（HTML 用）：`-movflags +faststart -pix_fmt yuv420p -crf 30 -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -an`（H.264，全平台可播，体积比 GIF 小 ~10 倍）
+- GIF → **静帧 PNG**：`-vf thumbnail -frames:v 1`（自动挑代表帧；HTML 当封面 poster + PDF 当静帧）
+- 静态图 → **WebP**（HTML，限宽 1100 q72）/ **JPEG**（PDF，限宽 1600 q82）；不放大、保宽高比
+
+## A. HTML（单 index.html + 外链 + ZIP）
+
+单个 `index.html`：左侧目录树导航 + 右侧每篇一个 `<section id="doc-<did>">`，顺序按 `toc.json`。**纯文字+结构，~1–3MB，零 base64。**
+
+1. **静态图**：`<img src="assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（外链 + 真懒加载是消除卡顿的关键）
+2. **动图 = 静帧封面 + 播放按钮 + 外部 mp4**：
+   ```html
+   <figure class="vplay" data-mp4="assets/video/doc-<did>/<n>.mp4">
+     <img class="vposter" src="assets/poster/doc-<did>-<n>.png" loading="lazy" decoding="async" alt="动图静帧">
+     <button type="button" class="vplay-btn">&#9654; 播放动图</button>
+   </figure>
+   ```
+   点击委托 JS（外部 mp4 直接当 src，支持 range，无需 Blob）：
+   ```html
+   <script>
+   document.addEventListener('click',function(e){
+     var b=e.target.closest&&e.target.closest('.vplay-btn'); if(!b)return;
+     var f=b.closest('.vplay'); if(!f||f.dataset.on)return; f.dataset.on='1';
+     var v=document.createElement('video');
+     v.src=f.dataset.mp4; v.controls=v.loop=v.muted=v.playsInline=v.autoplay=true; v.className='gifvid';
+     var p=f.querySelector('.vposter'); if(p)p.style.display='none';
+     b.remove(); f.classList.add('played'); f.appendChild(v); v.play().catch(function(){});
+   });
+   </script>
+   ```
+3. **导航高亮**：用 `IntersectionObserver` 观察各 `<section>`，进视口即高亮对应导航项。**只做高亮，不碰视频。**
+4. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html(#锚点)?` 且该 id 在本套 → 改本地 `#doc-<id>`（保留锚点）；指向**其它产品**（finebi/fineops/finereport…，与本次 product 不同）的链接**保留外链**。注意有的产品文档里站内链接会用 `dataagent` 作为 `dora` 的别名路径，需一并识别。
+5. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 对外只发这一个 zip。
+
+CSS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS`。
+
+## B. 合集 PDF
+
+1. **渲染**：Edge/Chrome headless：`--headless=new --disable-gpu --no-first-run --user-data-dir=<独立临时> --print-to-pdf-no-header --print-to-pdf=<out> <file-uri>`；页边距用 CSS `@page{size:A4;margin:1.6cm}`。→ 无页眉页脚、无 `file:///` 本地路径泄露。
+2. **静态图**：用 JPEG 压缩版（限宽 1600 q82）。
+3. **动图**：静帧 + 右上「动图·静帧」角标 + 图注「⚠ 这是从原 GIF 动图中提取的静帧，完整动画请见 HTML 版」。
+4. **超长图**：显示高 > 单页可用高（≈960px@96dpi，用 ffprobe 读尺寸估算 `内容宽680px × h/w`）时，图下加「长图较高，已跨页；完整图见 HTML 版」。**保持切开**（这类图可达 2–3 页高，缩进一页会糊）。
+5. **合并书签**：pypdf 按 `toc.json` 顺序合并单篇 PDF + **嵌套书签大纲**：遍历 toc，`add_outline_item(title, 起始页, parent=父书签)`；分类/分隔节点也建书签，指向其下首篇文章起始页。
+6. **目标**：~30–40MB。
+
+## 验收标准
+
+**HTML**
+- `index.html` **1–3MB**（几十 MB＝又内嵌 base64，不合格）。
+- 浏览器打开后 `document.querySelectorAll('video').length` **= 0**。
+- `load` < 1.5s（本地）；滚动顺滑；多屏后 `performance.memory` 百 MB 级；**真机不卡死**。
+- 点"▶ 播放动图"才创建并播放 `<video>`；不点不加载。
+- 静态图懒加载（远处图 `img.complete=false`）。
+- 导航树全项可点、滚动高亮；站内链接页面内跳转、他产品外链保留。
+- ZIP 解压后双击 `index.html` 离线可用、动图能播、图正常显示。
+
+**PDF**
+- 无页眉页脚、无 `file:///`；~30–40MB。
+- 书签层级=目录树、点击跳到各篇起始页。
+- 超长图带"跨页提示"；动图为静帧带角标+图注。

@@ -1,0 +1,84 @@
+---
+name: fanruan-help-archiver
+description: >-
+  抓取帆软帮助平台(help.fanruan.com)某个产品的整套文档,产出"带导航树、动图可点击播放的离线 HTML 单站"和"带书签大纲的合集 PDF"。
+  适用于 dora / finebi / fineops / finereport / finedatalink 等所有 help.fanruan.com/<product>/ 下的产品——它们共用同一套
+  ExtJS 目录树 + doc-view 页面结构。只要用户提到要"把帆软文档/help.fanruan.com 的文档下载、离线化、导出成 HTML 或 PDF、
+  做成离线手册、抓取整套帮助文档、合成一个 PDF/HTML",就使用本 skill,即使没明确说"skill"或具体产品名。也适用于在这些站点
+  之上更新/重建已有的离线文档包。
+---
+
+# 帆软帮助平台文档离线化（HTML 站 + 合集 PDF）
+
+把 `https://help.fanruan.com/<product>/` 整套文档抓下来，**严格按站点左侧目录树的顺序与层级**，产出两份成品：
+
+1. **多文件离线 HTML 站**（`site/index.html` + 外链素材），左侧导航树、滚动高亮、内链本地跳转、涉及gif动图的，也同样保留。
+2. **合集 PDF**，按目录树顺序合并、带**嵌套书签大纲**；动图用静帧 + 「动图·静帧」标注。
+
+这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/fineops/finereport…），只需换 `<product>` slug。
+
+## 为什么这么设计（务必先读，是血泪教训）
+
+这些坑都实测踩过，脚本已规避，改动时别破坏：
+
+- **目录树是 ExtJS 树，DOM 里 `href` 全是 `#`**，真实地址在数据模型里。数据源是 `/<product>/core/data/jstree_<product>.json`，但**纯 curl/requests 请求它返回空 body**（服务端对非浏览器返回空）。→ 必须用浏览器同源 `fetch` 拿（见下）。正文页 `doc-view-N.html` 是服务端渲染的，**curl 能直接抓**。
+- **正文图片是 jQuery lazyload**：`<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。读错就全抓成占位图。
+- **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里 GIF 转 MP4 外链 + 点击播放；PDF 里转静帧。
+- **绝不**把素材 base64 内嵌成单文件（51MB 单文件会卡死弱机），**绝不**让页面初始存在 `<video autoplay>`（69 个同时解码会卡死机器），**绝不**给 `<video>` 用 base64 data URI 源（Chromium 会 stalled 放不了）。详见 `references/build-rules.md`。
+
+## 流程总览
+
+```
+①取目录树(浏览器)→ build_toc.py → toc.json
+②抓正文+图(脚本)  → archive.py --scrape
+③优化素材         → gif→mp4/静帧, png→webp/jpeg (archive.py 内置)
+④建 HTML 站+ZIP   → archive.py --html
+⑤建合集 PDF       → archive.py --pdf
+```
+
+`toc.json` 是骨架：排序、PDF 书签层级、HTML 侧边栏全部以它为准。
+
+### 步骤 ① 取目录树（唯一需要浏览器的一步）
+
+用 Claude-in-Chrome（也可借助其他浏览器自动化工具如chatgpt in chrome等） 打开 `https://help.fanruan.com/<product>/`，在页面上下文执行（同源 fetch 才能拿到，curl 拿不到）：
+
+```js
+fetch('/' + PRODUCT + '/core/data/jstree_' + PRODUCT + '.json?' + Date.now(),
+      {headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.text())
+```
+
+把返回的原始 JSON 存成 `raw_tree.json`。若同源 fetch 也受阻，退路是读 ExtJS 内存模型：
+`Ext.ComponentMgr.all` 里找 `getRootNode()` 的组件，递归 `childNodes`，每个 `node.attributes` 有 `text/href/did`。
+节点字段：`text`、`did`(文档号)、`href`(`doc-view-<did>.html`)、`children`(嵌套即层级)、`leaf`。
+
+然后：`python scripts/build_toc.py raw_tree.json toc.json`
+
+### 步骤 ②–⑤ 抓取与构建（纯脚本）
+
+`scripts/archive.py` 是端到端构建器，参数化产品与目录。常用：
+
+```
+python scripts/archive.py --product dora --base-dir <工作目录> --all
+# 或分步： --scrape   只抓正文+图+优化素材
+#          --html     只建 HTML 站 + 打 ZIP
+#          --pdf      只建合集 PDF
+```
+
+脚本会自动探测 `ffmpeg`/`ffprobe` 与 Edge；找不到时用 `--ffmpeg` / `--edge` 显式指定。依赖：`requests beautifulsoup4 markdownify pypdf`（PDF 还需系统装 ffmpeg 与 Chromium 系浏览器；可选 `pymupdf` 做验收抽页）。
+
+## 关键文件指引
+
+- `references/build-rules.md` — **权威构建规则**（HTML/PDF 全部细则、禁止项、验收标准）。改动行为前先读它。
+- `references/fanruan-platform.md` — 站点结构详解（ExtJS 树、jstree JSON、data-original、`content_1.wordcut` 正文容器、URL 规律、各产品 slug），换产品或排查抓取问题时读它。
+- `scripts/build_toc.py` — 原始 jstree JSON → 嵌套 `toc.json`（扁平/层级、article/category/separator 分类）。
+- `scripts/archive.py` — 端到端构建器（抓取→素材优化→HTML 站+ZIP→合集 PDF）。
+
+## 验收（务必真机验证，需检查性能）
+
+构建完按 `references/build-rules.md` 的"验收标准"逐项核对，重点：
+- `site/index.html` **1–3MB**（几十 MB 说明又内嵌了 base64，不合格）；打开时页面 `<video>` 元素数 **=0**；滚动顺滑不卡死；点"▶ 播放动图"才加载播放。
+- PDF 无页眉页脚、无 `file:///` 路径泄露；书签层级=目录树、点击跳转正确、页面内超链可跳转；动图为静帧带标注。
+
+## 版本与留底
+
+输出目录建议用 git 管理：`.gitignore` 排除可再生的大目录（`assets/ opt/ build/ frames/ raw/ *.zip`），只提交脚本 + `toc.json` + 规则 md；每个交付版本把 `产品.zip` 与合集 PDF 复制到 `releases/<日期>/`。重建前先备份现有合格产物，旧版不丢。
