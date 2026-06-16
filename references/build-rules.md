@@ -15,19 +15,20 @@
 | GIF | 69 个 / 180MB / 最大 21.9MB | 同时解码持续吃 CPU |
 | JS 堆 | 30.7MB | DOM 本身没问题——瓶颈全在图片 |
 
-理解了"瓶颈在图片、不在代码"之后，三个设计选择就很自然，本规则已全部落实：
+理解了"瓶颈在图片、不在代码"之后，几个设计选择就很自然，本规则已全部落实：
 
 1. **图片外链 + `loading="lazy"`**：只加载视口附近的图，首屏从 252MB 降到几 MB、内存降一个数量级——这是消除卡顿最关键的一步。
-2. **GIF 用静帧封面 + 点击播放外部 mp4**：开局不下载、不解码任何视频，用户点了才加载那一个，自然避开"几十个动图同时解码"。
-3. **滚动高亮用 `IntersectionObserver`**：替代每次滚动对所有 section 调 `getBoundingClientRect()` 的强制重排。
+2. **每篇文章各自一个 `doc-<did>.html`，`index.html` 为入口、同窗口跳转**：浏览器每次只解析/解码当前一页的图与动图，把"全站媒体一次性压在一页"这个根因直接消掉。
+3. **GIF 用静帧封面 + 点击播放、再点停止释放**：开局不下载、不解码任何动图，用户点了才加载那一个，再点把动图节点从 DOM 移除、释放解码内存、停掉 CPU 循环。注意 **GIF 播放时比同内容 H.264 吃内存得多**（GIF 要持有解码后的整批帧位图），所以"每页独立 + 点击才放 + 再点即放"三者配合，才把内存峰值压住。
+4. **导航高亮在构建期定**：每页渲染时给当前文章的导航项加 `active` 类（多页架构下不需要运行时 `IntersectionObserver`）。
 
-为什么必须外链、不能图省事 base64 合单文件：单文件的字节全在文件里，浏览器没法"用到才加载"，即便去掉 autoplay，光解析+持有几十 MB 单页在弱机上仍偏重；外链才能让浏览器真正按需取用。多文件 + ZIP 就是这套思路的落地形态。
+为什么必须外链、不能图省事 base64 合单文件：单文件的字节全在文件里，浏览器没法"用到才加载"，光解析+持有几十 MB 单页在弱机上就偏重；外链 + 每篇独立成页才能让浏览器真正按需取用。多文件 + ZIP 就是这套思路的落地形态。
 
 ## 共享资源优化流水线（ffmpeg）
 
 对每张原图生成外部变体
 
-- GIF → **MP4**（HTML 用）：`-movflags +faststart -pix_fmt yuv420p -crf 30 -vf scale=trunc(iw/2)*2:trunc(ih/2)*2 -an`（H.264，全平台可播，体积比 GIF 小 ~10 倍）
+- GIF → **压缩 GIF**（HTML 用，仍是动图、非视频）：`-vf "fps=12,scale='min(1100,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5" -loop 0`（降帧率/限宽 + 调色板重编，常减 50–80% 体积）
 - GIF → **静帧 PNG**：`-vf thumbnail -frames:v 1`（自动挑代表帧；HTML 当封面 poster + PDF 当静帧）
 - 静态图 → **WebP**（HTML，限宽 1100 q72）/ **JPEG**（PDF，限宽 1600 q82）；不放大、保宽高比
 
@@ -39,34 +40,42 @@
 - **HTML 版**：改成 `assets/files/...` 本地副本 + `download` 属性 → 离线点击即下载（HTML 能做，所以存本地）。
 - **PDF 版**：改成官方直链外链 → 点开去官方服务器下载（PDF 装不下文件，只能跳转）。
 
-单个 `index.html`：左侧目录树导航 + 右侧每篇一个 `<section id="doc-<did>">`，顺序按 `toc.json`。**纯文字+结构，~1–3MB，零 base64。**
+## A. 多文件 HTML 站（每篇独立页 + index 入口 + 搜索）
+
+**结构**：每篇文章生成一个 `doc-<did>.html`（左侧目录树导航 + 右侧该篇正文），`index.html` 为入口页（导航 + 搜索框 + 全部文章清单）。导航项是真链接 `doc-<did>.html`，点了**同窗口跳转**到对应页——这样浏览器每次只渲染一页的图与动图。每页**纯文字+结构、KB 级、零 base64**，素材全部 `assets/` 外链。
 
 1. **静态图**：`<img src="assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（外链 + 真懒加载是消除卡顿的关键）
-2. **动图 = 静帧封面 + 播放按钮 + 外部 mp4**：
+2. **动图 = 静帧封面 + 播放/停止按钮 + 压缩 GIF**（**不用 `<video>`**）：
    ```html
-   <figure class="vplay" data-mp4="assets/video/doc-<did>/<n>.mp4">
+   <figure class="vplay" data-gif="assets/gif/doc-<did>/<n>.gif">
      <img class="vposter" src="assets/poster/doc-<did>-<n>.png" loading="lazy" decoding="async" alt="动图静帧">
      <button type="button" class="vplay-btn">&#9654; 播放动图</button>
    </figure>
    ```
-   点击委托 JS（外部 mp4 直接当 src，支持 range，无需 Blob）：
+   点击委托 JS——首次点击插入 `<img>` 播放压缩 GIF，再次点击移除该 `<img>`、还原静帧（释放解码内存、停掉 CPU 循环）：
    ```html
    <script>
    document.addEventListener('click',function(e){
      var b=e.target.closest&&e.target.closest('.vplay-btn'); if(!b)return;
-     var f=b.closest('.vplay'); if(!f||f.dataset.on)return; f.dataset.on='1';
-     var v=document.createElement('video');
-     v.src=f.dataset.mp4; v.controls=v.loop=v.muted=v.playsInline=v.autoplay=true; v.className='gifvid';
+     var f=b.closest('.vplay'); if(!f)return;
+     if(f.dataset.on){                                   // 再点 = 停止并释放
+       var g=f.querySelector('.gifvid'); if(g)g.remove();
+       var p=f.querySelector('.vposter'); if(p)p.style.display='';
+       f.classList.remove('played'); delete f.dataset.on; b.innerHTML='&#9654; 播放动图'; return;
+     }
+     f.dataset.on='1';
+     var img=document.createElement('img'); img.src=f.dataset.gif; img.className='gifvid'; img.decoding='async';
      var p=f.querySelector('.vposter'); if(p)p.style.display='none';
-     b.remove(); f.classList.add('played'); f.appendChild(v); v.play().catch(function(){});
+     f.classList.add('played'); b.innerHTML='&#9632; 停止'; f.appendChild(img);
    });
    </script>
    ```
-3. **导航高亮**：用 `IntersectionObserver` 观察各 `<section>`，进视口即高亮对应导航项。**只做高亮，不碰视频。**
-4. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html(#锚点)?` 且该 id 在本套 → 改本地 `#doc-<id>`（保留锚点）；指向**其它产品**（finebi/fineops/finereport…，与本次 product 不同）的链接**保留外链**。注意有的产品文档里站内链接会用 `dataagent` 作为 `dora` 的别名路径，需一并识别。
-5. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 对外只发这一个 zip。
+3. **导航高亮**：构建期给当前页的导航项加 `class="active"`（多页架构，无需运行时观察）。
+4. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html(#锚点)?` 且该 id 在本套 → 改本地 `doc-<id>.html`（保留锚点）；指向**其它产品**（finebi/fineops/finereport…，与本次 product 不同）的链接**保留外链**。注意有的产品文档里站内链接会用 `dataagent` 作为 `dora` 的别名路径，需一并识别。
+5. **搜索**：构建期把每篇 `{t:标题, u:doc-<did>.html, x:正文纯文本}` 写进 `search-index.js`（`window.__SEARCH__=[…]`）。搜索框在**首次聚焦时用 `<script>` 懒加载**该索引——**`file://` 下 `fetch` 读兄弟文件会被同源策略拦截，必须用 `<script>`**。排序：**标题命中在前、正文命中在后**（正文结果带摘要）；点结果跳到 `doc-<id>.html?q=<词>`，目标页据 `?q=` 高亮正文并滚动到首个命中。
+6. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 对外只发这一个 zip；解压双击 `index.html` 即用。
 
-CSS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS`。
+CSS / JS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS` 与 `HTML_JS`。
 
 ## B. 合集 PDF
 
@@ -80,13 +89,14 @@ CSS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS`。
 ## 验收标准
 
 **HTML**
-- `index.html` **1–3MB**（几十 MB＝又内嵌 base64，不合格）。
-- 浏览器打开后 `document.querySelectorAll('video').length` **= 0**。
-- `load` < 1.5s（本地）；滚动顺滑；多屏后 `performance.memory` 百 MB 级；**真机不卡死**。
-- 点"▶ 播放动图"才创建并播放 `<video>`；不点不加载。
+- 每页 **KB 级文本**、素材 `assets/` 外链（任一页 >8MB ＝多半误内嵌 base64，不合格）。
+- 任一页 `document.querySelectorAll('video').length` **= 0**（整套不用 video）。
+- 每页 `load` < 1.5s（本地，只含本页媒体）；动图未播时 `performance.memory` 百 MB 级；**真机不卡死**。
+- 点"▶ 播放动图"才插入 `<img>` 播放压缩 GIF；再点"■ 停止"移除该 `<img>`、还原静帧（内存回落）。
 - 静态图懒加载（远处图 `img.complete=false`）。
-- 导航树全项可点、滚动高亮；站内链接页面内跳转、他产品外链保留。
-- ZIP 解压后双击 `index.html` 离线可用、动图能播、图正常显示。
+- `index.html` 入口可达；导航树全项可点、点击/搜索结果**同窗口跳转**到对应页、当前页高亮；站内链接跳到对应 `doc-<id>.html`、他产品外链保留。
+- 搜索：标题与正文都能搜、**标题命中排在正文命中前**、点结果跳转并高亮；索引首次聚焦才加载。
+- ZIP 解压后双击 `index.html` 离线可用、动图能播能停、图正常显示。
 
 **PDF**
 - 无页眉页脚、无 `file:///`；~30–40MB。
