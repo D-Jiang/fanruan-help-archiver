@@ -9,12 +9,12 @@
 
 ---
 
-你的任务：用 `fanruan-help-archiver` 这套现成工具，把帆软帮助平台 `https://help.fanruan.com/<product>/` 的整套文档做成**离线 HTML 站**（每篇独立成页、index 入口、同窗口跳转；左侧导航树 + 搜索框（标题/正文）+ 动图点击播放/再点停止 + 小示例数据可本地下载（大附件 >2MB 留官方直链），打包成一个 zip 便于传输）和/或**合集 PDF**（嵌套书签大纲 + 动图静帧标注 + 示例数据给官方下载链接）。
+你的任务：用 `fanruan-help-archiver` 这套现成工具，把帆软帮助平台 `https://help.fanruan.com/<product>/` 的整套文档做成**离线 HTML 单页站（SPA）**（一个 index.html 常驻外壳：左侧可折叠多级目录树（点篇名即在右侧切换正文、宽度可拖拽）+ 搜索框（标题/正文）+ 动图点击播放/再点停止 + 小示例数据可本地下载（大附件 >2MB 留官方直链），打包成一个 zip 便于传输）和/或**合集 PDF**（嵌套书签大纲 + 动图静帧标注 + 示例数据给官方下载链接）。
 
 **工具位置**：`<工具路径>/fanruan-help-archiver/`
 - `SKILL.md`：总说明与流程；`references/build-rules.md`：构建规则与禁止项；`references/fanruan-platform.md`：站点结构与各种坑；`scripts/`：脚本；`examples/dora/`：真实样例（完整目录树 + 两篇示范精简 toc，可先小跑验证）。
 
-**先读** `SKILL.md` 和两个 `references/*.md`，严格按其中规则与禁止项执行。要点：素材一律外链 + `loading="lazy"`；每篇文章各自一个 `pages/doc-<did>.html`、根目录 `index.html` 为入口、同窗口跳转（每页只渲染本页媒体）、素材统一归 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`；动图用「静帧封面 + 点击播放压缩 GIF、再点停止释放」，整套不用 `<video>`；不要把素材 base64 内嵌成单文件；页面初始不自动播放任何动图（这些会卡死弱机）；搜索索引用 `<script>` 注入（`file://` 下 `fetch` 被同源策略拦截）；复杂表格（合并单元格）保留原始 HTML 不转 markdown。
+**先读** `SKILL.md` 和两个 `references/*.md`，严格按其中规则与禁止项执行。要点：素材一律外链 + `loading="lazy"`；HTML 是 SPA——`index.html` 常驻外壳（目录树用 `<details>` 可折叠多级、右缘拖拽调宽）+ 每篇正文导成 `assets/docs/doc-<did>.js` 片段，点目录树/搜索结果才懒加载注入右侧（每次只渲染一篇媒体），内链走 `#doc-<id>`；素材统一归 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`；动图用「静帧封面 + 点击播放压缩 GIF、再点停止释放」，整套不用 `<video>`；不要把素材 base64 内嵌成单文件；页面初始不自动播放任何动图（这些会卡死弱机）；正文片段与搜索索引都用 `<script>` 注入（`file://` 下 `fetch` 被同源策略拦截）；复杂表格（合并单元格）保留原始 HTML 不转 markdown。
 
 **环境**：Python（`requests beautifulsoup4 markdownify pypdf`）；出 PDF 还需系统 ffmpeg/ffprobe + Edge/Chrome。工作目录设为 `<workdir>`。
 
@@ -32,7 +32,7 @@
 2. **构建**：
    `python <工具路径>/fanruan-help-archiver/scripts/archive.py --product <product> --base-dir <workdir> <按上面选的参数>`
    找不到 ffmpeg/Edge 时用 `--ffmpeg / --ffprobe / --edge` 显式指定。
-3. **验收**（按 `SKILL.md` 的"验收"逐项核对）：HTML 每篇独立成页且 KB 级外链、`index.html` 入口可同窗口跳转到各页、任一页 `<video>` 元素数为 0、点「▶ 播放动图」才加载、再点「■ 停止」释放、搜索框能搜标题与正文（标题命中优先）、示例数据能下载；PDF 无页眉页脚、无本地路径泄露、书签层级=目录树且点击跳转、动图为静帧带「动图·静帧」标注。
+3. **验收**（按 `SKILL.md` 的"验收"逐项核对）：HTML 是 SPA——`index.html` 外壳 + 正文片段 `assets/docs/`、任一片段 `<video>` 数为 0、目录树常驻可折叠多级且右缘可拖拽调宽、点篇名只换右侧正文（树不重载）、深链 `index.html#doc-<id>` 直达、点「▶ 播放动图」才加载、再点「■ 停止」释放、搜索框能搜标题与正文（标题命中优先）、示例数据能下载；PDF 无页眉页脚、无本地路径泄露、书签层级=目录树且点击跳转、动图为静帧带「动图·静帧」标注。
 
 **产出**：`<workdir>/site/` + `<workdir>/<product>.zip`（HTML 离线站）；`<workdir>/dist/<product>_合集.pdf`（合集 PDF）。
 

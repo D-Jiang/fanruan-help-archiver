@@ -17,12 +17,12 @@ python scripts/archive.py --product dora --base-dir <该目录> --toc examples/d
 ```
 
 产出：
-- `<目录>/site/`（根 `index.html` 入口 + `pages/doc-<did>.html` + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）+ `dora.zip`：导航树（显示这 2 篇）、搜索框、正文、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
+- `<目录>/site/`（SPA：`index.html` 外壳 + `assets/docs/doc-<did>.js` 正文片段 + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）+ `dora.zip`：常驻可折叠目录树（点篇名在右侧切换正文、可拖拽调宽）、搜索框、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
 - `<目录>/dist/dora_合集.pdf`：按 toc 顺序合并、带嵌套书签。
 
 ## 这两篇示范当初验证到的结论（参照）
 
-- **HTML**：左侧由 `toc.json` 渲染完整导航树（当前页高亮）；正文 GIF 当初用原图动画，本 skill 现已改为**每篇独立成页 + 静帧封面 + 点击播放压缩 GIF、再点停止释放**（避免开局全量解码卡死，且每页只渲染本页媒体）；顶部搜索框搜标题与正文；站内链接跳到对应 `pages/doc-<id>.html`。
+- **HTML**：左侧由 `toc.json` 渲染常驻目录树（`<details>` 可折叠多级、可拖拽调宽、当前篇高亮）；正文 GIF 当初用原图动画，本 skill 现已改为 **SPA：点目录树懒加载注入正文片段 + 静帧封面 + 点击播放压缩 GIF、再点停止释放**（避免开局全量解码卡死，每次只渲染一篇媒体）；顶部搜索框搜标题与正文；站内链接走 `#doc-<id>`。
 - **PDF**：嵌套书签大纲层级 = 目录树，实测大纲为
   `快速入门 ▸ 工作台介绍(p.1) / 行政考勤数据助手(p.5)`，点击跳转正确；GIF 转 ffmpeg 静帧 + 右上「动图·静帧」角标 + 黄框 + 图注。
 - doc-14（行政考勤数据助手）单篇含 5 个 GIF（合计 ~11.5MB，最大单个 4.7MB），是"GIF 体积大、必须压缩 + 转静帧"的典型样本。

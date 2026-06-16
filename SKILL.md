@@ -1,7 +1,7 @@
 ---
 name: fanruan-help-archiver
 description: >-
-  抓取帆软帮助平台(help.fanruan.com)某个产品的整套文档,产出"带导航树、可搜索、动图可点击播放的离线 HTML 多页站(每篇独立成页)"和"带书签大纲的合集 PDF"。
+  抓取帆软帮助平台(help.fanruan.com)某个产品的整套文档,产出"带常驻可折叠目录树、可搜索、动图可点击播放的离线 HTML 单页站(SPA,点目录树即在右侧切换正文)"和"带书签大纲的合集 PDF"。
   适用于 dora / finebi / fineops / finereport / finedatalink 等所有 help.fanruan.com/<product>/ 下的产品——它们共用同一套
   ExtJS 目录树 + doc-view 页面结构。只要用户提到要"把帆软文档/help.fanruan.com 的文档下载、离线化、导出成 HTML 或 PDF、
   做成离线手册、抓取整套帮助文档、合成一个 PDF/HTML",就使用本 skill,即使没明确说"skill"或具体产品名。也适用于在这些站点
@@ -12,7 +12,7 @@ description: >-
 
 把 `https://help.fanruan.com/<product>/` 整套文档抓下来，**严格按站点左侧目录树的顺序与层级**，产出两份成品：
 
-1. **多文件离线 HTML 站**：每篇文章各自一个 `pages/doc-<did>.html`，根目录 `index.html` 为入口，**同窗口跳转**（每次只渲染本页的多媒体）；素材统一在 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`。左侧导航树（当前页高亮）、顶部**搜索框**（搜标题与正文，标题匹配优先）、内链本地跳转；GIF 动图**点击播放、再次点击停止并释放内存**。
+1. **离线 HTML 单页站（SPA）**：一个 `index.html` 作常驻外壳（左侧目录树 + 顶部搜索 + 右侧内容区）；每篇正文导成 `assets/docs/doc-<did>.js` 片段，**点目录树/搜索结果才懒加载注入**右侧（每次只渲染一篇媒体）。目录树**常驻、可展开折叠、多级嵌套**（像官方站），**右缘可拖拽调宽**并记忆；搜索标题与正文（标题优先）；内链走 `#doc-<id>`；GIF 动图**点击播放、再次点击停止并释放内存**。素材统一在 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`。
 2. **合集 PDF**，按目录树顺序合并、带**嵌套书签大纲**；动图用静帧 + 「动图·静帧」标注。
 
 这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/fineops/finereport…），只需换 `<product>` slug。
@@ -22,7 +22,7 @@ description: >-
 动手前先用一两句话告诉用户你要做什么、大概怎么走，并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。可以这样说：
 
 > 我会先抓取该产品的目录树和全部文章（含图片、动图、示例数据文件），再按你选的产出：
-> - **HTML 离线站**：每篇独立成页（index 入口、同窗口跳转，每次只渲染一页媒体）、可搜索标题与正文、动图点击播放/再点停止、小示例数据可本地下载（大附件 >2MB 留官方直链，免得包太大），打包成一个 zip 方便传输；
+> - **HTML 离线站（SPA）**：常驻可折叠目录树（点篇名即在右侧切换正文、宽度可拖拽）、可搜索标题与正文、动图点击播放/再点停止、小示例数据可本地下载（大附件 >2MB 留官方直链，免得包太大），打包成一个 zip 方便传输；
 > - **合集 PDF**：按目录顺序合并、带书签大纲，动图用静帧、示例数据给官方下载链接。
 > 抓取约几分钟（看文章数和图片量），构建再几分钟。你要 HTML、PDF、还是两样都要？
 
@@ -42,8 +42,8 @@ description: >-
 
 - **目录树是 ExtJS 树，DOM 里 `href` 全是 `#`**，真实地址在数据模型里。数据源是 `/<product>/core/data/jstree_<product>.json`，但**纯 curl/requests 请求它返回空 body**（服务端对非浏览器返回空）。→ 必须用浏览器同源 `fetch` 拿（见下）。正文页 `doc-view-N.html` 是服务端渲染的，**curl 能直接抓**。
 - **正文图片是 jQuery lazyload**：`<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。读错就全抓成占位图。
-- **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里把原 GIF **压缩**后外链（降分辨率/帧率 + 调色板重编，仍是动图、非视频）、**点击播放、再点停止并从 DOM 移除释放解码内存**；PDF 里转静帧。GIF 播放时比 H.264 吃内存得多，所以靠"每页独立 + 点击才放 + 再点即放"三层把内存压住。
-- **每篇独立成页**（`pages/doc-<did>.html`，根 index 入口、同窗口跳转）：浏览器每次只解析/解码当前一页的图与动图，是控住本地内存最有效的一招。
+- **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里把原 GIF **压缩**后外链（降分辨率/帧率 + 调色板重编，仍是动图、非视频）、**点击播放、再点停止并从 DOM 移除释放解码内存**；PDF 里转静帧。GIF 播放时比 H.264 吃内存得多，所以靠"每次只一篇 + 点击才放 + 再点即放"三层把内存压住。
+- **SPA + 正文片段按需注入**（`index.html` 常驻外壳 + `assets/docs/doc-<did>.js` 懒加载）：点一篇才注入、切换时旧片段被替换、媒体随之卸载，浏览器每次只解析/解码当前一篇——控住本地内存最有效的一招。
 - **搜索索引用 `<script>` 注入、不用 `fetch`**：本地 `file://` 下 `fetch` 同源策略会拦截读取兄弟文件，`<script src>` 不受限；索引在首次聚焦搜索框时才懒加载。
 - **绝不**把素材 base64 内嵌成单文件（51MB 单文件会卡死弱机），**绝不**让页面初始自动播放任何动图/视频（点击才放、再点释放），整套**不再使用 `<video>` 元素**。详见 `references/build-rules.md`。
 
@@ -53,7 +53,7 @@ description: >-
 ①取目录树(浏览器)→ build_toc.py → toc.json
 ②抓正文+图(脚本)  → archive.py --scrape
 ③优化素材         → gif→压缩gif+静帧, png→webp/jpeg (archive.py 内置)
-④建 HTML 站+ZIP   → archive.py --html （每篇独立页 + index 入口 + 搜索索引）
+④建 HTML 站+ZIP   → archive.py --html （SPA 外壳 index.html + 正文片段 assets/docs/ + 搜索索引）
 ⑤建合集 PDF       → archive.py --pdf
 ```
 
@@ -98,7 +98,7 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 ## 验收（务必真机验证，需检查性能）
 
 构建完按 `references/build-rules.md` 的"验收标准"逐项核对，重点：
-- HTML 每页都**小（KB 级文本）**、`assets/` 外链（页面 >8MB 多半是误内嵌 base64，不合格）；任意页 `document.querySelectorAll('video').length` **=0**（整套不用 video）；`index.html` 为入口、点目录/搜索结果**同窗口跳转**到对应页；当前页导航高亮；点"▶ 播放动图"才加载、再点"■ 停止"释放；搜索框能搜标题与正文、**标题匹配排在正文匹配前**、点结果跳转并高亮。
+- HTML：`index.html` 外壳 + 正文片段 `assets/docs/`、素材 `assets/` 外链（片段 >8MB 多半误内嵌 base64，不合格）；`document.querySelectorAll('video').length` **=0**（整套不用 video）；目录树**常驻、可展开折叠、多级嵌套、右缘可拖拽调宽并记忆**；点篇名只换右侧正文（树不重载）、当前篇高亮且祖先自动展开；深链 `index.html#doc-<id>` 直达；点"▶ 播放动图"才加载、再点"■ 停止"释放；搜索框能搜标题与正文、**标题匹配排在正文匹配前**、点结果切正文并高亮。
 - PDF 无页眉页脚、无 `file:///` 路径泄露；书签层级=目录树、点击跳转正确、页面内超链可跳转；动图为静帧带标注。
 
 ## 版本与留底

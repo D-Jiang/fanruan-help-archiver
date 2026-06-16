@@ -18,11 +18,11 @@
 理解了"瓶颈在图片、不在代码"之后，几个设计选择就很自然，本规则已全部落实：
 
 1. **图片外链 + `loading="lazy"`**：只加载视口附近的图，首屏从 252MB 降到几 MB、内存降一个数量级——这是消除卡顿最关键的一步。
-2. **每篇文章各自一个 `pages/doc-<did>.html`，根目录 `index.html` 为入口、同窗口跳转**：浏览器每次只解析/解码当前一页的图与动图，把"全站媒体一次性压在一页"这个根因直接消掉。
-3. **GIF 用静帧封面 + 点击播放、再点停止释放**：开局不下载、不解码任何动图，用户点了才加载那一个，再点把动图节点从 DOM 移除、释放解码内存、停掉 CPU 循环。注意 **GIF 播放时比同内容 H.264 吃内存得多**（GIF 要持有解码后的整批帧位图），所以"每页独立 + 点击才放 + 再点即放"三者配合，才把内存峰值压住。
-4. **导航高亮在构建期定**：每页渲染时给当前文章的导航项加 `active` 类（多页架构下不需要运行时 `IntersectionObserver`）。
+2. **单页应用（SPA）：常驻目录树 + 点节点懒加载注入正文片段**：正文分散为 `assets/docs/doc-<did>.js`，点一篇才注入 `#view`，切换时旧片段被替换、媒体随之卸载——浏览器每次只解析/解码当前一篇的图与动图，把"全站媒体一次性压在一页"这个根因直接消掉。
+3. **GIF 用静帧封面 + 点击播放、再点停止释放**：开局不下载、不解码任何动图，用户点了才加载那一个，再点把动图节点从 DOM 移除、释放解码内存、停掉 CPU 循环。注意 **GIF 播放时比同内容 H.264 吃内存得多**（GIF 要持有解码后的整批帧位图），所以"每次只一篇 + 点击才放 + 再点即放"三者配合，才把内存峰值压住。
+4. **目录树常驻、构建期高亮**：树在 `index.html` 里渲染一次，永不重载；切篇时给当前 `a.art` 加 `active`、自动展开其祖先 `<details>`（无需运行时 `IntersectionObserver`）。
 
-为什么必须外链、不能图省事 base64 合单文件：单文件的字节全在文件里，浏览器没法"用到才加载"，光解析+持有几十 MB 单页在弱机上就偏重；外链 + 每篇独立成页才能让浏览器真正按需取用。多文件 + ZIP 就是这套思路的落地形态。
+为什么必须外链、不能图省事 base64 合单文件：单文件的字节全在文件里，浏览器没法"用到才加载"，光解析+持有几十 MB 单页在弱机上就偏重；外链 + 正文片段按需注入才能让浏览器真正按需取用。SPA 外壳 + 懒加载片段 + ZIP 就是这套思路的落地形态。
 
 ## 共享资源优化流水线（ffmpeg）
 
@@ -40,16 +40,17 @@
 - **HTML 版**：有本地副本的 → `assets/files/...` + `download`，离线点击即下载；只有直链的（大附件）→ 官方在线直链（`target=_blank`，需联网）。
 - **PDF 版**：一律改成官方直链外链 → 点开去官方服务器下载（PDF 装不下文件，只能跳转）。
 
-## A. 多文件 HTML 站（每篇独立页 + index 入口 + 搜索）
+## A. 单页应用（SPA：常驻目录树 + 点节点切正文 + 搜索）
 
-**目录规范（site/）**：根目录只放唯一入口 `index.html`；文章页全部收进 `pages/`；素材（含搜索索引）全部归 `assets/`。命名一律以 `did` 为稳定键（不用标题 slug，避免重名/特殊字符），各素材类型统一 per-doc 子目录：
+**形态**：一个 `index.html` 作常驻外壳——左侧目录树 + 顶部搜索 + 右侧内容区 `#view`。每篇正文导成 `assets/docs/doc-<did>.js` 片段，**点目录树/搜索结果时才懒加载注入** `#view`；切换文章时旧片段被替换、其媒体随之卸载，所以**每次只渲染一篇的图与动图**（多文件时代的性能优势保留）。像官方文档站：树常驻、不重载，只换正文。
+
+**目录规范（site/）**，命名一律以 `did` 为稳定键（不用标题 slug，避免重名/特殊字符）：
 
 ```
 site/
-├─ index.html                       ← 唯一入口（导航 + 搜索 + 全部文章清单）
-├─ pages/
-│   └─ doc-<did>.html               ← 每篇正文页（导航 + 该篇正文）
+├─ index.html                       ← 常驻外壳：目录树 + 搜索 + 内容区(#view) + 拖拽手柄
 └─ assets/
+    ├─ docs/doc-<did>.js            ← 每篇正文片段（window.__DOCS["<did>"]=…，点击才懒加载注入）
     ├─ img/doc-<did>/<n>.webp       ← 静态图（WebP）
     ├─ gif/doc-<did>/<n>.gif        ← 压缩动图
     ├─ poster/doc-<did>/<n>.png     ← 动图静帧（封面）
@@ -57,38 +58,23 @@ site/
     └─ search-index.js              ← 搜索索引
 ```
 
-**相对路径**：每页注入 `window.__BASE__`＝"本页到站点根的前缀"（`index.html`→`""`，`pages/*.html`→`"../"`）。所有页面/素材链接统一写成 `base+"pages/…"`、`base+"assets/…"`，避免两套相对路径心智。导航项是真链接、点了**同窗口跳转**——浏览器每次只渲染一页的图与动图。每页**纯文字+结构、KB 级、零 base64**，素材全部外链。
+片段注入根目录文档，故片段内**素材一律 `assets/…`、内链一律 `#doc-<id>`**（无相对前缀心智）。`index.html` 含目录树+落地清单，**KB 级、零 base64**，素材全部外链。
 
-1. **静态图**：`<img src="../assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（页面在 `pages/` 下，素材用 `../assets/` 引用；外链 + 真懒加载是消除卡顿的关键）
-2. **动图 = 静帧封面 + 播放/停止按钮 + 压缩 GIF**（**不用 `<video>`**）：
+1. **目录树（常驻，像官方）**：`category → <details>`（原生展开折叠、可多级嵌套）、`article → <a class="art" href="#doc-<did>" data-did="<did>">`、分隔线 → `<div class="sep">`。顶层 `<details open>`，深层默认折叠；激活某篇时自动 `open` 其所有祖先 `<details>` 并高亮。
+2. **内容切换（hash 路由）**：点篇名 → `#doc-<did>` → `hashchange` → 懒加载 `assets/docs/doc-<did>.js`（file:// 下用 `<script>`，不能 `fetch`）→ 注入 `#view`。深链 `index.html#doc-13` 直达；空 hash / 点标题回落地清单；文内 `#锚点` 不拦截，交浏览器原生滚动。
+3. **静态图**：`<img src="assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（外链 + 真懒加载是消除卡顿的关键）。
+4. **动图 = 静帧封面 + 播放/停止按钮 + 压缩 GIF**（**不用 `<video>`**）：
    ```html
-   <figure class="vplay" data-gif="../assets/gif/doc-<did>/<n>.gif">
-     <img class="vposter" src="../assets/poster/doc-<did>/<n>.png" loading="lazy" decoding="async" alt="动图静帧">
+   <figure class="vplay" data-gif="assets/gif/doc-<did>/<n>.gif">
+     <img class="vposter" src="assets/poster/doc-<did>/<n>.png" loading="lazy" decoding="async" alt="动图静帧">
      <button type="button" class="vplay-btn">&#9654; 播放动图</button>
    </figure>
    ```
-   点击委托 JS——首次点击插入 `<img>` 播放压缩 GIF，再次点击移除该 `<img>`、还原静帧（释放解码内存、停掉 CPU 循环）：
-   ```html
-   <script>
-   document.addEventListener('click',function(e){
-     var b=e.target.closest&&e.target.closest('.vplay-btn'); if(!b)return;
-     var f=b.closest('.vplay'); if(!f)return;
-     if(f.dataset.on){                                   // 再点 = 停止并释放
-       var g=f.querySelector('.gifvid'); if(g)g.remove();
-       var p=f.querySelector('.vposter'); if(p)p.style.display='';
-       f.classList.remove('played'); delete f.dataset.on; b.innerHTML='&#9654; 播放动图'; return;
-     }
-     f.dataset.on='1';
-     var img=document.createElement('img'); img.src=f.dataset.gif; img.className='gifvid'; img.decoding='async';
-     var p=f.querySelector('.vposter'); if(p)p.style.display='none';
-     f.classList.add('played'); b.innerHTML='&#9632; 停止'; f.appendChild(img);
-   });
-   </script>
-   ```
-3. **导航高亮**：构建期给当前页的导航项加 `class="active"`（多页架构，无需运行时观察）。
-4. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html(#锚点)?` 且该 id 在本套 → 改本地 `<base>pages/doc-<id>.html`（保留锚点）；指向**其它产品**（finebi/fineops/finereport…，与本次 product 不同）的链接**保留外链**。注意有的产品文档里站内链接会用 `dataagent` 作为 `dora` 的别名路径，需一并识别。
-5. **搜索**：构建期把每篇 `{t:标题, u:pages/doc-<did>.html, x:正文纯文本}`（`u` 为站点根相对路径）写进 `assets/search-index.js`（`window.__SEARCH__=[…]`）。搜索框在**首次聚焦时用 `<script>` 懒加载** `<base>assets/search-index.js`——**`file://` 下 `fetch` 读兄弟文件会被同源策略拦截，必须用 `<script>`**。排序：**标题命中在前、正文命中在后**（正文结果带摘要）；点结果跳到 `<base>+u?q=<词>`，目标页据 `?q=` 高亮正文并滚动到首个命中。
-6. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 对外只发这一个 zip；解压双击 `index.html` 即用。
+   点击委托（委托在 `document` 上，注入新片段后仍生效）：首次点插入 `<img>` 播压缩 GIF，再点移除该 `<img>`、还原静帧（释放解码内存、停 CPU 循环）。
+5. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html` 且 id 在本套 → 改 `#doc-<id>`（SPA 路由）；指向**其它产品**（finebi/fineops/finereport…）的链接**保留外链**。注意有的产品站内链接用 `dataagent` 作 `dora` 别名路径，需一并识别。
+6. **搜索**：每篇 `{t:标题, d:did, x:正文纯文本}` 写进 `assets/search-index.js`（`window.__SEARCH__=[…]`），首次聚焦才用 `<script>` 懒加载（**file:// 下 `fetch` 被同源策略拦截**）。排序**标题命中在前、正文在后**（带摘要）；点结果 → `#doc-<did>` 并高亮正文匹配。
+7. **目录树宽度可调**：右缘 `#drag` 手柄拖拽改 `--navw`（CSS 变量，clamp 180–640px），`localStorage` 记忆，双击复位 300px。
+8. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 只发这一个 zip；解压双击 `index.html` 即用。
 
 CSS / JS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS` 与 `HTML_JS`。
 
@@ -104,14 +90,15 @@ CSS / JS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS` 与 `HTML_JS`�
 ## 验收标准
 
 **HTML**
-- 每页 **KB 级文本**、素材 `assets/` 外链（任一页 >8MB ＝多半误内嵌 base64，不合格）。
-- 任一页 `document.querySelectorAll('video').length` **= 0**（整套不用 video）。
-- 每页 `load` < 1.5s（本地，只含本页媒体）；动图未播时 `performance.memory` 百 MB 级；**真机不卡死**。
+- `index.html` 外壳 **KB 级文本**、正文片段在 `assets/docs/`、素材 `assets/` 外链（任一片段 >8MB ＝多半误内嵌 base64，不合格）。
+- `document.querySelectorAll('video').length` **= 0**（整套不用 video）。
+- 切篇后只含当前篇媒体；动图未播时 `performance.memory` 百 MB 级；**真机不卡死**。
 - 点"▶ 播放动图"才插入 `<img>` 播放压缩 GIF；再点"■ 停止"移除该 `<img>`、还原静帧（内存回落）。
 - 静态图懒加载（远处图 `img.complete=false`）。
-- 根目录只有 `index.html` 一个页面、文章页都在 `pages/`、素材都在 `assets/`；`index.html` 入口可达、导航树全项可点、点击/搜索结果**同窗口跳转**到对应页、当前页高亮；站内链接跳到对应 `pages/doc-<id>.html`、他产品外链保留。
-- 搜索：标题与正文都能搜、**标题命中排在正文命中前**、点结果跳转并高亮；索引首次聚焦才加载。
-- ZIP 解压后双击 `index.html` 离线可用、动图能播能停、图正常显示。
+- 目录树**常驻**、可展开/折叠、多级嵌套；点篇名只换右侧正文（树不重载），当前篇高亮且祖先自动展开；深链 `index.html#doc-<id>` 直达；站内链接走 `#doc-<id>`、他产品外链保留。
+- 目录树右缘可**拖拽调宽**，宽度被记忆（刷新仍在），双击手柄复位。
+- 搜索：标题与正文都能搜、**标题命中排在正文命中前**、点结果切正文并高亮；索引首次聚焦才加载。
+- ZIP 解压后双击 `index.html` 离线可用、点树切正文、动图能播能停、图正常显示。
 
 **PDF**
 - 无页眉页脚、无 `file:///`；~30–40MB。
