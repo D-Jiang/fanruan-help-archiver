@@ -34,11 +34,11 @@
 
 ## 附件 / 示例数据（可下载文件）
 
-正文里带文件后缀的下载链接（`.xlsx` 示例数据、模板、压缩包等）按附件处理（识别与免登录直链规则见 `fanruan-platform.md`）：
+正文里带文件后缀的下载链接（`.xlsx` 示例数据、模板、压缩包等）按附件处理（识别与免登录直链规则见 `fanruan-platform.md`）。**体积规则（写死，见 `archive.py` 的 `ATTACH_LOCAL_MAX`，默认 2 MB）**：只把小文件（典型的示例数据）下到本地随包带走，大文件（模板/安装包/压缩包等）**不下载**、只留官方在线直链——否则成品体积会被大附件撑爆。
 
-- **抓取**：下载到本地 `files/doc-<did>/`，链接标记 `data-attach-local`（本地）+ `data-attach-url`（官方直链）。
-- **HTML 版**：改成 `assets/files/...` 本地副本 + `download` 属性 → 离线点击即下载（HTML 能做，所以存本地）。
-- **PDF 版**：改成官方直链外链 → 点开去官方服务器下载（PDF 装不下文件，只能跳转）。
+- **抓取**：边读边判大小（`download_capped` 绝不落地超阈值文件）——`≤2MB` 下到 `files/doc-<did>/` 并标 `data-attach-local`；`>2MB` 跳过不下。`data-attach-url`（官方直链）**总是**记上。
+- **HTML 版**：有本地副本的 → `assets/files/...` + `download`，离线点击即下载；只有直链的（大附件）→ 官方在线直链（`target=_blank`，需联网）。
+- **PDF 版**：一律改成官方直链外链 → 点开去官方服务器下载（PDF 装不下文件，只能跳转）。
 
 ## A. 多文件 HTML 站（每篇独立页 + index 入口 + 搜索）
 

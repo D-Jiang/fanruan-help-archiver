@@ -9,7 +9,7 @@
 
 ---
 
-你的任务：用 `fanruan-help-archiver` 这套现成工具，把帆软帮助平台 `https://help.fanruan.com/<product>/` 的整套文档做成**离线 HTML 站**（每篇独立成页、index 入口、同窗口跳转；左侧导航树 + 搜索框（标题/正文）+ 动图点击播放/再点停止 + 示例数据可本地下载，打包成一个 zip 便于传输）和/或**合集 PDF**（嵌套书签大纲 + 动图静帧标注 + 示例数据给官方下载链接）。
+你的任务：用 `fanruan-help-archiver` 这套现成工具，把帆软帮助平台 `https://help.fanruan.com/<product>/` 的整套文档做成**离线 HTML 站**（每篇独立成页、index 入口、同窗口跳转；左侧导航树 + 搜索框（标题/正文）+ 动图点击播放/再点停止 + 小示例数据可本地下载（大附件 >2MB 留官方直链），打包成一个 zip 便于传输）和/或**合集 PDF**（嵌套书签大纲 + 动图静帧标注 + 示例数据给官方下载链接）。
 
 **工具位置**：`<工具路径>/fanruan-help-archiver/`
 - `SKILL.md`：总说明与流程；`references/build-rules.md`：构建规则与禁止项；`references/fanruan-platform.md`：站点结构与各种坑；`scripts/`：脚本；`examples/dora/`：真实样例（完整目录树 + 两篇示范精简 toc，可先小跑验证）。

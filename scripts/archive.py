@@ -88,11 +88,36 @@ def image_dims(ffprobe, path):
 # 正文里带这些后缀的下载链接视为"附件/示例数据"（xlsx 示例数据、模板、压缩包等）
 ATT_EXT = re.compile(r"\.(xlsx?|csv|zip|rar|7z|fbi|cpt|frm|fvw|frd|pptx?|docx?|txt|json|sql|fine|dat|tar|gz)(\?|$)", re.I)
 
+# 附件本地化体积上限（写死）：≤ 此值才下到本地随包带走（如示例数据 xlsx/csv）；
+# 超过的（大模板、安装包、压缩包等）不下载、只保留官方在线直链，避免成品体积膨胀。
+ATTACH_LOCAL_MAX = 2 * 1024 * 1024   # 2 MB
+
 def direct_download_url(full_url):
     """帆软附件链接形如 .../doc-download-/<product>/uploads/file/...，该端点需登录；
     真实文件在去掉 doc-download- 前缀的直链（免登录可下）。"""
     m = re.search(r"doc-download-(/.*)$", full_url)
     return "https://help.fanruan.com" + m.group(1) if m else full_url
+
+def download_capped(sess, url, dest, max_bytes, headers=None):
+    """下载到 dest，但**绝不**落地超过 max_bytes 的文件（边读边判，超限即放弃）。
+    返回 (saved, error)：saved=True 已存本地；saved=False & error=None 表示超阈值、按直链处理；
+    error!=None 表示真失败。"""
+    try:
+        with sess.get(url, timeout=120, headers=headers or {}, stream=True) as r:
+            r.raise_for_status()
+            cl = r.headers.get("Content-Length")
+            if cl and cl.isdigit() and int(cl) > max_bytes:
+                return False, None                       # 服务端已报超阈值，直接放弃，不拉 body
+            buf = bytearray()
+            for chunk in r.iter_content(65536):
+                buf.extend(chunk)
+                if len(buf) > max_bytes:
+                    return False, None                   # 边读边超阈值，放弃
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(bytes(buf))
+        return True, None
+    except Exception as e:
+        return False, str(e)
 
 # ---------------- 阶段 1：抓取 + 优化 ----------------
 
@@ -178,24 +203,29 @@ def stage_scrape(cfg):
                 im["data-jpg"] = f"pdfimg/doc-{did}/{stem}.jpg"
 
         # ---- 附件 / 示例数据：正文里带文件后缀的下载链接 ----
-        # HTML 版下到本地、链本地副本；PDF 版链官方直链（见 stage_html/stage_pdf）。
+        # 规则（写死）：≤ ATTACH_LOCAL_MAX 才下本地随包带走（小示例数据）；超过的只留官方直链。
+        # data-attach-url 总是记上（PDF 始终用直链；大附件 HTML 也用直链）；
+        # data-attach-local 仅小文件才有（HTML 链本地副本，离线可下）。
         for a in content.find_all("a", href=True):
             full = urljoin(url, a["href"].strip())
             if not ATT_EXT.search(full):
                 continue
             durl = direct_download_url(full)
             fname = unquote(os.path.basename(urlparse(durl).path)) or "file"
-            dest = cfg.base / "files" / f"doc-{did}" / fname
-            if not dest.exists() or dest.stat().st_size == 0:
-                try:
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(sess.get(durl, timeout=120, headers={"Referer": url}).content)
-                except Exception as e:
-                    failures.append({"did": did, "attach": durl, "error": str(e)}); continue
-            a["data-attach-local"] = f"files/doc-{did}/{fname}"
             a["data-attach-url"] = durl
             if not a.get_text(strip=True):
                 a.string = fname
+            dest = cfg.base / "files" / f"doc-{did}" / fname
+            if dest.exists() and dest.stat().st_size > 0:        # 之前下过的小文件，复用
+                a["data-attach-local"] = f"files/doc-{did}/{fname}"
+                continue
+            saved, err = download_capped(sess, durl, dest, ATTACH_LOCAL_MAX, headers={"Referer": url})
+            if saved:
+                a["data-attach-local"] = f"files/doc-{did}/{fname}"
+            elif err:
+                failures.append({"did": did, "attach": durl, "error": err})
+            else:
+                print(f"      · 大附件只留直链（>{ATTACH_LOCAL_MAX // 1048576}MB）: {fname}")
         # 注：附件组件 .fj_list 多为 JS 动态加载，curl 通常取不到；如某产品附件只在 fj_list、
         #     正文无下载链接，需在浏览器步骤补抓其直链（见 references/fanruan-platform.md）。
 
@@ -375,11 +405,15 @@ def article_main(cfg, rec, did_set, base="../"):
         btn.string = "▶ 播放动图"
         fig.append(img); fig.append(btn)
     rewrite_links(c, cfg.product, did_set, base)
-    for a in c.select("a[data-attach-local]"):        # 附件 -> 本地副本，可离线下载
+    for a in c.select("a[data-attach-local]"):        # 小附件 -> 本地副本，可离线下载
         a["href"] = f"{base}assets/" + a["data-attach-local"]; a["download"] = ""
         del a["data-attach-local"]
         if a.has_attr("data-attach-url"):
             del a["data-attach-url"]
+    for a in c.select("a[data-attach-url]"):          # 大附件（未下本地）-> 官方在线直链
+        a["href"] = a["data-attach-url"]
+        a["target"] = "_blank"; a["rel"] = "noopener"
+        del a["data-attach-url"]
     return f'<h1>{htmllib.escape(rec["title"])}</h1>{c}'
 
 

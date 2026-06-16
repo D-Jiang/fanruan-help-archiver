@@ -45,7 +45,7 @@
 - **下载链接形如**：`.../<product>/doc-download-/<product>/uploads/file/YYYYMMDD/<名>.xlsx`。
 - **坑**：`doc-download-` 这个端点**需要登录**（直接 GET 返回"请先登录"的 HTML，不是文件）。
 - **真实文件在去掉 `doc-download-` 前缀的直链**（免登录可下）：`https://help.fanruan.com<去掉doc-download-后的绝对路径>`，即 `.../<product>/uploads/file/.../<名>.xlsx`。`archive.py` 的 `direct_download_url()` 就做这个转换。
-- **处理（已实现于 archive.py）**：抓取时按扩展名识别这类链接 → 下载直链到 `files/doc-<did>/`；**HTML 版**改成 `assets/files/...` 本地副本（`download` 可离线下载）；**PDF 版**改成官方直链（点开去官方下载，因为 PDF 装不下文件）。
+- **处理（已实现于 archive.py）**：抓取时按扩展名识别这类链接，按体积分流（写死 `ATTACH_LOCAL_MAX`，默认 2MB）——`≤2MB` 下直链到 `files/doc-<did>/`（标 `data-attach-local`），`>2MB` 不下、只留 `data-attach-url`；**HTML 版**小文件改成 `assets/files/...` 本地副本（`download` 可离线下载）、大文件用官方在线直链（`target=_blank`）；**PDF 版**一律官方直链（点开去官方下载，因为 PDF 装不下文件）。
 - 若某产品附件只在 `.fj_list`（JS 加载）、正文无下载链接，需在浏览器步骤里读取其渲染后的直链再喂给脚本。
 
 ## 复杂表格
