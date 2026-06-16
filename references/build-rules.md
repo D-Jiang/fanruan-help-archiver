@@ -18,7 +18,7 @@
 理解了"瓶颈在图片、不在代码"之后，几个设计选择就很自然，本规则已全部落实：
 
 1. **图片外链 + `loading="lazy"`**：只加载视口附近的图，首屏从 252MB 降到几 MB、内存降一个数量级——这是消除卡顿最关键的一步。
-2. **每篇文章各自一个 `doc-<did>.html`，`index.html` 为入口、同窗口跳转**：浏览器每次只解析/解码当前一页的图与动图，把"全站媒体一次性压在一页"这个根因直接消掉。
+2. **每篇文章各自一个 `pages/doc-<did>.html`，根目录 `index.html` 为入口、同窗口跳转**：浏览器每次只解析/解码当前一页的图与动图，把"全站媒体一次性压在一页"这个根因直接消掉。
 3. **GIF 用静帧封面 + 点击播放、再点停止释放**：开局不下载、不解码任何动图，用户点了才加载那一个，再点把动图节点从 DOM 移除、释放解码内存、停掉 CPU 循环。注意 **GIF 播放时比同内容 H.264 吃内存得多**（GIF 要持有解码后的整批帧位图），所以"每页独立 + 点击才放 + 再点即放"三者配合，才把内存峰值压住。
 4. **导航高亮在构建期定**：每页渲染时给当前文章的导航项加 `active` 类（多页架构下不需要运行时 `IntersectionObserver`）。
 
@@ -42,13 +42,28 @@
 
 ## A. 多文件 HTML 站（每篇独立页 + index 入口 + 搜索）
 
-**结构**：每篇文章生成一个 `doc-<did>.html`（左侧目录树导航 + 右侧该篇正文），`index.html` 为入口页（导航 + 搜索框 + 全部文章清单）。导航项是真链接 `doc-<did>.html`，点了**同窗口跳转**到对应页——这样浏览器每次只渲染一页的图与动图。每页**纯文字+结构、KB 级、零 base64**，素材全部 `assets/` 外链。
+**目录规范（site/）**：根目录只放唯一入口 `index.html`；文章页全部收进 `pages/`；素材（含搜索索引）全部归 `assets/`。命名一律以 `did` 为稳定键（不用标题 slug，避免重名/特殊字符），各素材类型统一 per-doc 子目录：
 
-1. **静态图**：`<img src="assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（外链 + 真懒加载是消除卡顿的关键）
+```
+site/
+├─ index.html                       ← 唯一入口（导航 + 搜索 + 全部文章清单）
+├─ pages/
+│   └─ doc-<did>.html               ← 每篇正文页（导航 + 该篇正文）
+└─ assets/
+    ├─ img/doc-<did>/<n>.webp       ← 静态图（WebP）
+    ├─ gif/doc-<did>/<n>.gif        ← 压缩动图
+    ├─ poster/doc-<did>/<n>.png     ← 动图静帧（封面）
+    ├─ files/doc-<did>/<name>       ← 附件 / 示例数据
+    └─ search-index.js              ← 搜索索引
+```
+
+**相对路径**：每页注入 `window.__BASE__`＝"本页到站点根的前缀"（`index.html`→`""`，`pages/*.html`→`"../"`）。所有页面/素材链接统一写成 `base+"pages/…"`、`base+"assets/…"`，避免两套相对路径心智。导航项是真链接、点了**同窗口跳转**——浏览器每次只渲染一页的图与动图。每页**纯文字+结构、KB 级、零 base64**，素材全部外链。
+
+1. **静态图**：`<img src="../assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（页面在 `pages/` 下，素材用 `../assets/` 引用；外链 + 真懒加载是消除卡顿的关键）
 2. **动图 = 静帧封面 + 播放/停止按钮 + 压缩 GIF**（**不用 `<video>`**）：
    ```html
-   <figure class="vplay" data-gif="assets/gif/doc-<did>/<n>.gif">
-     <img class="vposter" src="assets/poster/doc-<did>-<n>.png" loading="lazy" decoding="async" alt="动图静帧">
+   <figure class="vplay" data-gif="../assets/gif/doc-<did>/<n>.gif">
+     <img class="vposter" src="../assets/poster/doc-<did>/<n>.png" loading="lazy" decoding="async" alt="动图静帧">
      <button type="button" class="vplay-btn">&#9654; 播放动图</button>
    </figure>
    ```
@@ -71,8 +86,8 @@
    </script>
    ```
 3. **导航高亮**：构建期给当前页的导航项加 `class="active"`（多页架构，无需运行时观察）。
-4. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html(#锚点)?` 且该 id 在本套 → 改本地 `doc-<id>.html`（保留锚点）；指向**其它产品**（finebi/fineops/finereport…，与本次 product 不同）的链接**保留外链**。注意有的产品文档里站内链接会用 `dataagent` 作为 `dora` 的别名路径，需一并识别。
-5. **搜索**：构建期把每篇 `{t:标题, u:doc-<did>.html, x:正文纯文本}` 写进 `search-index.js`（`window.__SEARCH__=[…]`）。搜索框在**首次聚焦时用 `<script>` 懒加载**该索引——**`file://` 下 `fetch` 读兄弟文件会被同源策略拦截，必须用 `<script>`**。排序：**标题命中在前、正文命中在后**（正文结果带摘要）；点结果跳到 `doc-<id>.html?q=<词>`，目标页据 `?q=` 高亮正文并滚动到首个命中。
+4. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html(#锚点)?` 且该 id 在本套 → 改本地 `<base>pages/doc-<id>.html`（保留锚点）；指向**其它产品**（finebi/fineops/finereport…，与本次 product 不同）的链接**保留外链**。注意有的产品文档里站内链接会用 `dataagent` 作为 `dora` 的别名路径，需一并识别。
+5. **搜索**：构建期把每篇 `{t:标题, u:pages/doc-<did>.html, x:正文纯文本}`（`u` 为站点根相对路径）写进 `assets/search-index.js`（`window.__SEARCH__=[…]`）。搜索框在**首次聚焦时用 `<script>` 懒加载** `<base>assets/search-index.js`——**`file://` 下 `fetch` 读兄弟文件会被同源策略拦截，必须用 `<script>`**。排序：**标题命中在前、正文命中在后**（正文结果带摘要）；点结果跳到 `<base>+u?q=<词>`，目标页据 `?q=` 高亮正文并滚动到首个命中。
 6. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 对外只发这一个 zip；解压双击 `index.html` 即用。
 
 CSS / JS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS` 与 `HTML_JS`。
@@ -94,7 +109,7 @@ CSS / JS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS` 与 `HTML_JS`�
 - 每页 `load` < 1.5s（本地，只含本页媒体）；动图未播时 `performance.memory` 百 MB 级；**真机不卡死**。
 - 点"▶ 播放动图"才插入 `<img>` 播放压缩 GIF；再点"■ 停止"移除该 `<img>`、还原静帧（内存回落）。
 - 静态图懒加载（远处图 `img.complete=false`）。
-- `index.html` 入口可达；导航树全项可点、点击/搜索结果**同窗口跳转**到对应页、当前页高亮；站内链接跳到对应 `doc-<id>.html`、他产品外链保留。
+- 根目录只有 `index.html` 一个页面、文章页都在 `pages/`、素材都在 `assets/`；`index.html` 入口可达、导航树全项可点、点击/搜索结果**同窗口跳转**到对应页、当前页高亮；站内链接跳到对应 `pages/doc-<id>.html`、他产品外链保留。
 - 搜索：标题与正文都能搜、**标题命中排在正文命中前**、点结果跳转并高亮；索引首次聚焦才加载。
 - ZIP 解压后双击 `index.html` 离线可用、动图能播能停、图正常显示。
 

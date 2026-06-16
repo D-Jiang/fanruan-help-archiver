@@ -14,7 +14,7 @@
 **工具位置**：`<工具路径>/fanruan-help-archiver/`
 - `SKILL.md`：总说明与流程；`references/build-rules.md`：构建规则与禁止项；`references/fanruan-platform.md`：站点结构与各种坑；`scripts/`：脚本；`examples/dora/`：真实样例（完整目录树 + 两篇示范精简 toc，可先小跑验证）。
 
-**先读** `SKILL.md` 和两个 `references/*.md`，严格按其中规则与禁止项执行。要点：素材一律外链 + `loading="lazy"`；每篇文章各自一个 `doc-<did>.html`、`index.html` 为入口、同窗口跳转（每页只渲染本页媒体）；动图用「静帧封面 + 点击播放压缩 GIF、再点停止释放」，整套不用 `<video>`；不要把素材 base64 内嵌成单文件；页面初始不自动播放任何动图（这些会卡死弱机）；搜索索引用 `<script>` 注入（`file://` 下 `fetch` 被同源策略拦截）；复杂表格（合并单元格）保留原始 HTML 不转 markdown。
+**先读** `SKILL.md` 和两个 `references/*.md`，严格按其中规则与禁止项执行。要点：素材一律外链 + `loading="lazy"`；每篇文章各自一个 `pages/doc-<did>.html`、根目录 `index.html` 为入口、同窗口跳转（每页只渲染本页媒体）、素材统一归 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`；动图用「静帧封面 + 点击播放压缩 GIF、再点停止释放」，整套不用 `<video>`；不要把素材 base64 内嵌成单文件；页面初始不自动播放任何动图（这些会卡死弱机）；搜索索引用 `<script>` 注入（`file://` 下 `fetch` 被同源策略拦截）；复杂表格（合并单元格）保留原始 HTML 不转 markdown。
 
 **环境**：Python（`requests beautifulsoup4 markdownify pypdf`）；出 PDF 还需系统 ffmpeg/ffprobe + Edge/Chrome。工作目录设为 `<workdir>`。
 

@@ -12,7 +12,7 @@ description: >-
 
 把 `https://help.fanruan.com/<product>/` 整套文档抓下来，**严格按站点左侧目录树的顺序与层级**，产出两份成品：
 
-1. **多文件离线 HTML 站**：每篇文章各自一个 `doc-<did>.html`，`index.html` 为入口，**同窗口跳转**（每次只渲染本页的多媒体）；左侧导航树（当前页高亮）、顶部**搜索框**（搜标题与正文，标题匹配优先）、内链本地跳转；GIF 动图**点击播放、再次点击停止并释放内存**。
+1. **多文件离线 HTML 站**：每篇文章各自一个 `pages/doc-<did>.html`，根目录 `index.html` 为入口，**同窗口跳转**（每次只渲染本页的多媒体）；素材统一在 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`。左侧导航树（当前页高亮）、顶部**搜索框**（搜标题与正文，标题匹配优先）、内链本地跳转；GIF 动图**点击播放、再次点击停止并释放内存**。
 2. **合集 PDF**，按目录树顺序合并、带**嵌套书签大纲**；动图用静帧 + 「动图·静帧」标注。
 
 这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/fineops/finereport…），只需换 `<product>` slug。
@@ -43,7 +43,7 @@ description: >-
 - **目录树是 ExtJS 树，DOM 里 `href` 全是 `#`**，真实地址在数据模型里。数据源是 `/<product>/core/data/jstree_<product>.json`，但**纯 curl/requests 请求它返回空 body**（服务端对非浏览器返回空）。→ 必须用浏览器同源 `fetch` 拿（见下）。正文页 `doc-view-N.html` 是服务端渲染的，**curl 能直接抓**。
 - **正文图片是 jQuery lazyload**：`<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。读错就全抓成占位图。
 - **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里把原 GIF **压缩**后外链（降分辨率/帧率 + 调色板重编，仍是动图、非视频）、**点击播放、再点停止并从 DOM 移除释放解码内存**；PDF 里转静帧。GIF 播放时比 H.264 吃内存得多，所以靠"每页独立 + 点击才放 + 再点即放"三层把内存压住。
-- **每篇独立成页**（`doc-<did>.html`，index 入口、同窗口跳转）：浏览器每次只解析/解码当前一页的图与动图，是控住本地内存最有效的一招。
+- **每篇独立成页**（`pages/doc-<did>.html`，根 index 入口、同窗口跳转）：浏览器每次只解析/解码当前一页的图与动图，是控住本地内存最有效的一招。
 - **搜索索引用 `<script>` 注入、不用 `fetch`**：本地 `file://` 下 `fetch` 同源策略会拦截读取兄弟文件，`<script src>` 不受限；索引在首次聚焦搜索框时才懒加载。
 - **绝不**把素材 base64 内嵌成单文件（51MB 单文件会卡死弱机），**绝不**让页面初始自动播放任何动图/视频（点击才放、再点释放），整套**不再使用 `<video>` 元素**。详见 `references/build-rules.md`。
 
