@@ -17,6 +17,25 @@ description: >-
 
 这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/fineops/finereport…），只需换 `<product>` slug。
 
+## 开始前：先跟用户说清，并让用户选要哪种产出
+
+动手前先用一两句话告诉用户你要做什么、大概怎么走，并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。可以这样说：
+
+> 我会先抓取该产品的目录树和全部文章（含图片、动图、示例数据文件），再按你选的产出：
+> - **HTML 离线站**：左侧导航树、动图点击播放、示例数据可本地下载，打包成一个 zip 方便传输；
+> - **合集 PDF**：按目录顺序合并、带书签大纲，动图用静帧、示例数据给官方下载链接。
+> 抓取约几分钟（看文章数和图片量），构建再几分钟。你要 HTML、PDF、还是两样都要？
+
+按用户的选择决定 `archive.py` 的参数（`--scrape` 是两者共同前置，抓一次即可复用）：
+
+| 用户想要 | 命令 |
+|---|---|
+| 只要 HTML | `archive.py --product <slug> --base-dir <workdir> --scrape --html` |
+| 只要 PDF | `archive.py --product <slug> --base-dir <workdir> --scrape --pdf` |
+| 两样都要 | `archive.py --product <slug> --base-dir <workdir> --all` |
+
+（已经抓过一次后想补另一种，直接 `--html` 或 `--pdf` 即可，不用重抓。PDF 还需 ffmpeg + Edge/Chrome；只要 HTML 时不依赖浏览器。）
+
 ## 为什么这么设计（务必先读，是血泪教训）
 
 这些坑都实测踩过，脚本已规避，改动时别破坏：
