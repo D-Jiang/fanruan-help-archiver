@@ -1,0 +1,39 @@
+# 给 Codex 的开场提示词（fanruan-help-archiver）
+
+> 用法：把下面分隔线内的整段贴给 Codex。先替换 3 个占位符：
+> - `<工具路径>`：`fanruan-help-archiver` 文件夹所在目录
+> - `<product>`：产品 slug（dora / finebi / fineops / finereport / finedatalink …）
+> - `<workdir>`：输出工作目录
+>
+> 以后要调整给 Codex 的指令，**只改本文件**即可。
+
+---
+
+你的任务：用 `fanruan-help-archiver` 这套现成工具，把帆软帮助平台 `https://help.fanruan.com/<product>/` 的整套文档做成**离线 HTML 站**（左侧导航树 + 动图点击播放 + 示例数据可本地下载，打包成一个 zip 便于传输）和/或**合集 PDF**（嵌套书签大纲 + 动图静帧标注 + 示例数据给官方下载链接）。
+
+**工具位置**：`<工具路径>/fanruan-help-archiver/`
+- `SKILL.md`：总说明与流程；`references/build-rules.md`：构建规则与禁止项；`references/fanruan-platform.md`：站点结构与各种坑；`scripts/`：脚本；`examples/dora/`：真实样例（完整目录树 + 两篇示范精简 toc，可先小跑验证）。
+
+**先读** `SKILL.md` 和两个 `references/*.md`，严格按其中规则与禁止项执行。要点：素材一律外链 + `loading="lazy"`；动图用「静帧封面 + 点击播放外部 mp4」；不要把素材 base64 内嵌成单文件；页面初始不要有任何 `<video>`（这两条会卡死弱机）；复杂表格（合并单元格）保留原始 HTML 不转 markdown。
+
+**环境**：Python（`requests beautifulsoup4 markdownify pypdf`）；出 PDF 还需系统 ffmpeg/ffprobe + Edge/Chrome。工作目录设为 `<workdir>`。
+
+**第一步——先跟我（用户）对齐**：用一两句话说清你要做什么、大致怎么走、大概耗时，并**问我要哪种产出：只要 HTML / 只要 PDF / 两样都要**（不必默认都出）。据此选 `archive.py` 参数（`--scrape` 是两者共同前置，抓一次可复用；只要 HTML 时不依赖浏览器）：
+- 只要 HTML → `--scrape --html`
+- 只要 PDF → `--scrape --pdf`
+- 两样都要 → `--all`
+
+**执行流程**：
+1. **取目录树（唯一要浏览器的一步）**：用浏览器工具打开 `https://help.fanruan.com/<product>/`，在页面上下文执行
+   `fetch('/<product>/core/data/jstree_<product>.json?'+Date.now(),{headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.text())`
+   把原始 JSON 存成 `<workdir>/raw_tree.json`；然后
+   `python <工具路径>/fanruan-help-archiver/scripts/build_toc.py <workdir>/raw_tree.json <workdir>/toc.json`。
+   （curl/requests 直接请求该 JSON 会返回空，必须浏览器同源 fetch；正文页 `doc-view-N.html` 则 curl 能直接抓。）
+2. **构建**：
+   `python <工具路径>/fanruan-help-archiver/scripts/archive.py --product <product> --base-dir <workdir> <按上面选的参数>`
+   找不到 ffmpeg/Edge 时用 `--ffmpeg / --ffprobe / --edge` 显式指定。
+3. **验收**（按 `SKILL.md` 的"验收"逐项核对）：HTML `index.html` 在 1–3MB、浏览器打开时 `<video>` 元素数为 0、滚动不卡、点「▶ 播放动图」才加载播放、示例数据能下载；PDF 无页眉页脚、无本地路径泄露、书签层级=目录树且点击跳转、动图为静帧带「动图·静帧」标注。
+
+**产出**：`<workdir>/site/` + `<workdir>/<product>.zip`（HTML 离线站）；`<workdir>/dist/<product>_合集.pdf`（合集 PDF）。
+
+开工前先简述计划、问我要哪种产出，再动手。
