@@ -31,7 +31,13 @@
 - GIF → **静帧 PNG**：`-vf thumbnail -frames:v 1`（自动挑代表帧；HTML 当封面 poster + PDF 当静帧）
 - 静态图 → **WebP**（HTML，限宽 1100 q72）/ **JPEG**（PDF，限宽 1600 q82）；不放大、保宽高比
 
-## A. HTML（单 index.html + 外链 + ZIP）
+## 附件 / 示例数据（可下载文件）
+
+正文里带文件后缀的下载链接（`.xlsx` 示例数据、模板、压缩包等）按附件处理（识别与免登录直链规则见 `fanruan-platform.md`）：
+
+- **抓取**：下载到本地 `files/doc-<did>/`，链接标记 `data-attach-local`（本地）+ `data-attach-url`（官方直链）。
+- **HTML 版**：改成 `assets/files/...` 本地副本 + `download` 属性 → 离线点击即下载（HTML 能做，所以存本地）。
+- **PDF 版**：改成官方直链外链 → 点开去官方服务器下载（PDF 装不下文件，只能跳转）。
 
 单个 `index.html`：左侧目录树导航 + 右侧每篇一个 `<section id="doc-<did>">`，顺序按 `toc.json`。**纯文字+结构，~1–3MB，零 base64。**
 

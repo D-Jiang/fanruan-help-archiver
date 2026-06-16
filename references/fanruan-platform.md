@@ -38,6 +38,16 @@
 - **图片懒加载（关键坑）**：正文 `<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。用 `urljoin(page_url, data-original)` 补全。GIF 路径形如 `/<product>/uploads/YYYYMMDD/xxxxx.gif`。图片**无防盗链**，直接 GET 即可。
 - **内部链接**：正文里指向其它文章是绝对 URL（含锚点 `#xxx`）；同站可能用 `dataagent` 作为 `dora` 别名路径；也常有指向**其它产品**（finebi/fineops…）的链接——那些保留外链。
 
+## 附件 / 示例数据（下载文件）
+
+部分文章带可下载的"示例数据"（如 `.xlsx` 数据集、模板、压缩包），是**正文里带文件后缀的 `<a>` 链接**（不是底部 `.fj_list` 附件组件——那个 Dora 里多为空且 JS 动态加载，curl 取不到）。
+
+- **下载链接形如**：`.../<product>/doc-download-/<product>/uploads/file/YYYYMMDD/<名>.xlsx`。
+- **坑**：`doc-download-` 这个端点**需要登录**（直接 GET 返回"请先登录"的 HTML，不是文件）。
+- **真实文件在去掉 `doc-download-` 前缀的直链**（免登录可下）：`https://help.fanruan.com<去掉doc-download-后的绝对路径>`，即 `.../<product>/uploads/file/.../<名>.xlsx`。`archive.py` 的 `direct_download_url()` 就做这个转换。
+- **处理（已实现于 archive.py）**：抓取时按扩展名识别这类链接 → 下载直链到 `files/doc-<did>/`；**HTML 版**改成 `assets/files/...` 本地副本（`download` 可离线下载）；**PDF 版**改成官方直链（点开去官方下载，因为 PDF 装不下文件）。
+- 若某产品附件只在 `.fj_list`（JS 加载）、正文无下载链接，需在浏览器步骤里读取其渲染后的直链再喂给脚本。
+
 ## 复杂表格
 
 部分文章有 rowspan/colspan 合并单元格的表格，markdownify 转 markdown 会错位。→ HTML/PDF 渲染时**保留原始 HTML 表格**，不要转成 markdown 表格再渲染。

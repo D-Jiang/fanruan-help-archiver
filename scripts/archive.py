@@ -13,7 +13,7 @@
 """
 import argparse, json, os, re, shutil, subprocess, sys, time, html as htmllib
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, unquote
 
 try:
     sys.stdout.reconfigure(encoding="utf-8")
@@ -81,6 +81,17 @@ def image_dims(ffprobe, path):
         return int(st["width"]), int(st["height"])
     except Exception:
         return None
+
+# ---------------- 附件 / 示例数据 ----------------
+
+# 正文里带这些后缀的下载链接视为"附件/示例数据"（xlsx 示例数据、模板、压缩包等）
+ATT_EXT = re.compile(r"\.(xlsx?|csv|zip|rar|7z|fbi|cpt|frm|fvw|frd|pptx?|docx?|txt|json|sql|fine|dat|tar|gz)(\?|$)", re.I)
+
+def direct_download_url(full_url):
+    """帆软附件链接形如 .../doc-download-/<product>/uploads/file/...，该端点需登录；
+    真实文件在去掉 doc-download- 前缀的直链（免登录可下）。"""
+    m = re.search(r"doc-download-(/.*)$", full_url)
+    return "https://help.fanruan.com" + m.group(1) if m else full_url
 
 # ---------------- 阶段 1：抓取 + 优化 ----------------
 
@@ -160,6 +171,28 @@ def stage_scrape(cfg):
                 im["class"] = "art-img"
                 im["data-img"] = f"img/doc-{did}/{stem}.webp"
                 im["data-jpg"] = f"pdfimg/doc-{did}/{stem}.jpg"
+
+        # ---- 附件 / 示例数据：正文里带文件后缀的下载链接 ----
+        # HTML 版下到本地、链本地副本；PDF 版链官方直链（见 stage_html/stage_pdf）。
+        for a in content.find_all("a", href=True):
+            full = urljoin(url, a["href"].strip())
+            if not ATT_EXT.search(full):
+                continue
+            durl = direct_download_url(full)
+            fname = unquote(os.path.basename(urlparse(durl).path)) or "file"
+            dest = cfg.base / "files" / f"doc-{did}" / fname
+            if not dest.exists() or dest.stat().st_size == 0:
+                try:
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(sess.get(durl, timeout=120, headers={"Referer": url}).content)
+                except Exception as e:
+                    failures.append({"did": did, "attach": durl, "error": str(e)}); continue
+            a["data-attach-local"] = f"files/doc-{did}/{fname}"
+            a["data-attach-url"] = durl
+            if not a.get_text(strip=True):
+                a.string = fname
+        # 注：附件组件 .fj_list 多为 JS 动态加载，curl 通常取不到；如某产品附件只在 fj_list、
+        #     正文无下载链接，需在浏览器步骤补抓其直链（见 references/fanruan-platform.md）。
 
         records.append({"did": did, "title": title, "html": str(content)})
         print(f"  [{i}/{len(articles)}] doc-{did} {title} ✓")
@@ -255,6 +288,8 @@ def stage_html(cfg):
         src = cfg.opt / sub
         if src.exists():
             shutil.copytree(src, site / "assets" / sub, dirs_exist_ok=True)
+    if (cfg.base / "files").exists():        # 附件/示例数据，随站点带走
+        shutil.copytree(cfg.base / "files", site / "assets" / "files", dirs_exist_ok=True)
 
     sections = []
     for rec in records:
@@ -277,6 +312,12 @@ def stage_html(cfg):
             btn.string = "▶ 播放动图"
             fig.append(img); fig.append(btn)
         rewrite_links(c, cfg.product, did_set)
+        for a in c.select("a[data-attach-local]"):   # 附件 -> 本地副本，可离线下载
+            a["href"] = "assets/" + a["data-attach-local"]
+            a["download"] = ""
+            del a["data-attach-local"]
+            if a.has_attr("data-attach-url"):
+                del a["data-attach-url"]
         sections.append(f'<section id="doc-{did}"><h1>{htmllib.escape(rec["title"])}</h1>{c}</section>')
 
     nav = render_nav(toc)
@@ -346,6 +387,11 @@ def stage_pdf(cfg):
             fig.replace_with(newfig)
             if note:
                 newfig.insert_after(BeautifulSoup(note, "html.parser"))
+        for a in c.select("a[data-attach-url]"):   # 附件 -> 官方直链（PDF 里点开下载）
+            a["href"] = a["data-attach-url"]
+            del a["data-attach-url"]
+            if a.has_attr("data-attach-local"):
+                del a["data-attach-local"]
         htmlf = build / f"_pdf_{did}.html"
         htmlf.write_text(f'<!doctype html><meta charset="utf-8"><style>{PDF_CSS}</style>'
                          f'<h1>{htmllib.escape(rec["title"])}</h1>{c}', encoding="utf-8")
