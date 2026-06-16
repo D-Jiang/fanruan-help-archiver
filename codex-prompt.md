@@ -32,6 +32,8 @@
 2. **构建**：
    `python <工具路径>/fanruan-help-archiver/scripts/archive.py --product <product> --base-dir <workdir> <按上面选的参数>`
    找不到 ffmpeg/Edge 时用 `--ffmpeg / --ffprobe / --edge` 显式指定。
+   - **抓取可能超时（全量几十篇 + 素材压缩会超过 2 分钟命令窗口）**：`--scrape` 已做**断点续抓**——每抓完一篇就写回 `articles.json`，被打断也不丢；**重跑完全相同的命令**会自动跳过已抓篇目、只接着抓剩下的（不再重复请求/解析，第二程很快）。所以超时被打断是正常的，直接再跑同一条命令直到输出"累计 N/N 篇、无剩余"。
+   - 想稳妥控制单次时长，加 `--limit K`（本次最多新抓 K 篇），反复跑 `--scrape --limit K` 把全量分批，每批都落在超时窗口内。`--html/--pdf` 是基于已抓数据的本地构建，通常很快。
 3. **验收**（按 `SKILL.md` 的"验收"逐项核对）：HTML 是 SPA——`index.html` 外壳 + 正文片段 `assets/docs/`、任一片段 `<video>` 数为 0、目录树常驻可折叠多级且右缘可拖拽调宽、点篇名只换右侧正文（树不重载）、深链 `index.html#doc-<id>` 直达、点「▶ 播放动图」才加载、再点「■ 停止」释放、搜索框能搜标题与正文（标题命中优先）、示例数据能下载；PDF 无页眉页脚、无本地路径泄露、书签层级=目录树且点击跳转、动图为静帧带「动图·静帧」标注。
 
 **产出**：`<workdir>/site/` + `<workdir>/<product>.zip`（HTML 离线站）；`<workdir>/dist/<product>_合集.pdf`（合集 PDF）。

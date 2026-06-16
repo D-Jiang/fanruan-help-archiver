@@ -80,12 +80,14 @@ fetch('/' + PRODUCT + '/core/data/jstree_' + PRODUCT + '.json?' + Date.now(),
 
 ```
 python scripts/archive.py --product dora --base-dir <工作目录> --all
-# 或分步： --scrape   只抓正文+图+优化素材
+# 或分步： --scrape   只抓正文+图+优化素材（断点续抓，见下）
 #          --html     只建 HTML 站 + 打 ZIP
 #          --pdf      只建合集 PDF
 ```
 
 脚本会自动探测 `ffmpeg`/`ffprobe` 与 Edge；找不到时用 `--ffmpeg` / `--edge` 显式指定。依赖：`requests beautifulsoup4 markdownify pypdf`（PDF 还需系统装 ffmpeg 与 Chromium 系浏览器；可选 `pymupdf` 做验收抽页）。
+
+**抓取会很慢、可能超时（全量几十篇 + 素材压缩常超 2 分钟）——`--scrape` 已做断点续抓**：每抓完一篇就原子写回 `articles.json`，被打断也不丢；**重跑同一命令**会跳过已抓篇目、只接着抓剩下的（不再重复请求/解析）。若在受命令超时限制的环境（如某些自动化执行器）里跑，被打断属正常，直接再跑同一条命令直到"累计 N/N 篇、无剩余"。也可用 `--limit K` 把全量分多批（每批最多新抓 K 篇），让每次都落在超时窗口内。`--html/--pdf` 是本地构建，通常很快。
 
 ## 关键文件指引
 

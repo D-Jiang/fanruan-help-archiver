@@ -121,123 +121,163 @@ def download_capped(sess, url, dest, max_bytes, headers=None):
 
 # ---------------- 阶段 1：抓取 + 优化 ----------------
 
-def stage_scrape(cfg):
-    import requests
+def write_json_atomic(path, obj):
+    """原子写：先写 .tmp 再 replace，进程被打断也不会留下半截损坏的 JSON。"""
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+def scrape_article(cfg, sess, site, did, title):
+    """抓一篇：返回 (record 或 None, failures[])。fetch/parse 失败返回 None（下次重跑会再试）；
+    单张图/附件失败只记 failures、不影响整篇。素材已存在则复用（run_media/raw 都按存在跳过）。"""
     from bs4 import BeautifulSoup
+    fails = []
+    url = f"{site}doc-view-{did}.html"
+    try:
+        html = sess.get(url, timeout=40).content.decode("utf-8", "ignore")
+    except Exception as e:
+        return None, [{"did": did, "stage": "fetch", "error": str(e)}]
+    soup = BeautifulSoup(html, "html.parser")
+    title = soup.find("h1").get_text(strip=True) if soup.find("h1") else title
+    content = soup.select_one("div.content_1.wordcut") or soup.select_one(".content_1")
+    if content is None:
+        return None, [{"did": did, "stage": "parse", "error": "no content_1"}]
+    for s in content.find_all(["script", "style"]):
+        s.decompose()
+
+    for im_i, im in enumerate(list(content.find_all("img"))):
+        real = im.get("data-original") or im.get("src")
+        if not real or ((not im.get("data-original")) and real.endswith("lod.png")):
+            if not im.get("data-original"):
+                im.decompose(); continue
+            real = im["data-original"]
+        iurl = urljoin(url, real)
+        fname = os.path.basename(urlparse(iurl).path) or f"img-{did}-{im_i}"
+        stem = os.path.splitext(fname)[0]
+        raw = cfg.base / "raw" / f"doc-{did}" / fname
+        if not raw.exists() or raw.stat().st_size == 0:
+            try:
+                raw.parent.mkdir(parents=True, exist_ok=True)
+                raw.write_bytes(sess.get(iurl, timeout=90).content)
+            except Exception as e:
+                fails.append({"did": did, "img": iurl, "error": str(e)})
+                im.decompose(); continue
+        if fname.lower().endswith(".gif"):
+            optgif = cfg.opt / "gif" / f"doc-{did}" / f"{stem}.gif"
+            poster = cfg.opt / "poster" / f"doc-{did}" / f"{stem}.png"
+            try:
+                # 压缩原始 GIF（降分辨率/帧率 + 调色板重编），仍是动图、非视频；HTML 点击播放用
+                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf",
+                           "fps=12,scale='min(1100,iw)':-1:flags=lanczos,"
+                           "split[s0][s1];[s0]palettegen=stats_mode=diff[p];"
+                           "[s1][p]paletteuse=dither=bayer:bayer_scale=5",
+                           "-loop", "0", str(optgif)], optgif)
+                # 静帧：PDF 用静帧 + HTML 点击前的封面
+                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "thumbnail",
+                           "-frames:v", "1", str(poster)], poster)
+            except Exception as e:
+                fails.append({"did": did, "gif": fname, "error": str(e)}); im.decompose(); continue
+            fig = soup.new_tag("figure"); fig["class"] = "art-gif"
+            fig["data-gif"] = f"gif/doc-{did}/{stem}.gif"
+            fig["data-poster"] = f"poster/doc-{did}/{stem}.png"
+            im.replace_with(fig)
+        else:
+            webp = cfg.opt / "img" / f"doc-{did}" / f"{stem}.webp"
+            jpg = cfg.opt / "pdfimg" / f"doc-{did}" / f"{stem}.jpg"
+            try:
+                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "scale='min(1100,iw)':-2",
+                           "-c:v", "libwebp", "-quality", "72", str(webp)], webp)
+                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "scale='min(1600,iw)':-2",
+                           "-q:v", "5", str(jpg)], jpg)
+            except Exception as e:
+                fails.append({"did": did, "img": fname, "error": str(e)}); im.decompose(); continue
+            for a in ("data-original", "src", "class", "width", "height"):
+                if im.has_attr(a):
+                    del im[a]
+            im["class"] = "art-img"
+            im["data-img"] = f"img/doc-{did}/{stem}.webp"
+            im["data-jpg"] = f"pdfimg/doc-{did}/{stem}.jpg"
+
+    # ---- 附件 / 示例数据：正文里带文件后缀的下载链接 ----
+    # 规则（写死）：≤ ATTACH_LOCAL_MAX 才下本地随包带走（小示例数据）；超过的只留官方直链。
+    # data-attach-url 总是记上（PDF 始终用直链；大附件 HTML 也用直链）；
+    # data-attach-local 仅小文件才有（HTML 链本地副本，离线可下）。
+    for a in content.find_all("a", href=True):
+        full = urljoin(url, a["href"].strip())
+        if not ATT_EXT.search(full):
+            continue
+        durl = direct_download_url(full)
+        fname = unquote(os.path.basename(urlparse(durl).path)) or "file"
+        a["data-attach-url"] = durl
+        if not a.get_text(strip=True):
+            a.string = fname
+        dest = cfg.base / "files" / f"doc-{did}" / fname
+        if dest.exists() and dest.stat().st_size > 0:        # 之前下过的小文件，复用
+            a["data-attach-local"] = f"files/doc-{did}/{fname}"
+            continue
+        saved, err = download_capped(sess, durl, dest, ATTACH_LOCAL_MAX, headers={"Referer": url})
+        if saved:
+            a["data-attach-local"] = f"files/doc-{did}/{fname}"
+        elif err:
+            fails.append({"did": did, "attach": durl, "error": err})
+        else:
+            print(f"      · 大附件只留直链（>{ATTACH_LOCAL_MAX // 1048576}MB）: {fname}", flush=True)
+    # 注：附件组件 .fj_list 多为 JS 动态加载，curl 通常取不到；如某产品附件只在 fj_list、
+    #     正文无下载链接，需在浏览器步骤补抓其直链（见 references/fanruan-platform.md）。
+    return {"did": did, "title": title, "html": str(content)}, fails
+
+
+def stage_scrape(cfg):
+    """断点续抓：每抓完一篇就原子写回 articles.json；重跑时已在 articles.json 里的篇目直接跳过
+    （不再重新请求/解析），只接着抓没抓的。配合 --limit N 可把全量分成多次、每次都在超时窗口内完成。"""
+    import requests
     toc = json.loads(Path(cfg.toc).read_text(encoding="utf-8"))
     articles = flatten_articles(toc)
-    print(f"[scrape] {len(articles)} 篇文章")
     sess = requests.Session()
     sess.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0 Safari/537.36"})
     site = f"https://help.fanruan.com/{cfg.product}/"
-    records, failures = [], []
 
-    for i, (did, title) in enumerate(articles, 1):
-        url = f"{site}doc-view-{did}.html"
+    art_path = cfg.base / "articles.json"
+    done = {}                                   # 已抓的篇（断点续抓的依据）
+    if art_path.exists():
         try:
-            html = sess.get(url, timeout=40).content.decode("utf-8", "ignore")
-        except Exception as e:
-            failures.append({"did": did, "stage": "fetch", "error": str(e)})
-            print(f"  [{i}] doc-{did} 抓取失败 {e}")
+            for r in json.loads(art_path.read_text(encoding="utf-8")):
+                done[str(r["did"])] = r
+        except Exception:
+            done = {}
+    limit = int(getattr(cfg, "limit", 0) or 0)  # 本次最多新抓多少篇（0=不限）
+    print(f"[scrape] 共 {len(articles)} 篇；已有 {len(done)} 篇可复用"
+          + (f"，本次至多新抓 {limit} 篇" if limit else "") + "（断点续抓）", flush=True)
+
+    records, failures = [], []
+    new_n = skip_n = capped = 0
+    for i, (did, title) in enumerate(articles, 1):
+        did = str(did)
+        if did in done:                          # 已抓过 -> 直接复用，不再请求
+            records.append(done[did]); skip_n += 1
             continue
-        soup = BeautifulSoup(html, "html.parser")
-        title = soup.find("h1").get_text(strip=True) if soup.find("h1") else title
-        content = soup.select_one("div.content_1.wordcut") or soup.select_one(".content_1")
-        if content is None:
-            failures.append({"did": did, "stage": "parse", "error": "no content_1"})
+        if limit and new_n >= limit:             # 本次配额用完，留给下次重跑
+            capped += 1
             continue
-        for s in content.find_all(["script", "style"]):
-            s.decompose()
-
-        for im in list(content.find_all("img")):
-            real = im.get("data-original") or im.get("src")
-            if not real or ((not im.get("data-original")) and real.endswith("lod.png")):
-                if not im.get("data-original"):
-                    im.decompose(); continue
-                real = im["data-original"]
-            iurl = urljoin(url, real)
-            fname = os.path.basename(urlparse(iurl).path) or f"img{len(records)}"
-            stem = os.path.splitext(fname)[0]
-            raw = cfg.base / "raw" / f"doc-{did}" / fname
-            if not raw.exists() or raw.stat().st_size == 0:
-                try:
-                    raw.parent.mkdir(parents=True, exist_ok=True)
-                    raw.write_bytes(sess.get(iurl, timeout=90).content)
-                except Exception as e:
-                    failures.append({"did": did, "img": iurl, "error": str(e)})
-                    im.decompose(); continue
-            if fname.lower().endswith(".gif"):
-                optgif = cfg.opt / "gif" / f"doc-{did}" / f"{stem}.gif"
-                poster = cfg.opt / "poster" / f"doc-{did}" / f"{stem}.png"
-                try:
-                    # 压缩原始 GIF（降分辨率/帧率 + 调色板重编），仍是动图、非视频；HTML 点击播放用
-                    run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf",
-                               "fps=12,scale='min(1100,iw)':-1:flags=lanczos,"
-                               "split[s0][s1];[s0]palettegen=stats_mode=diff[p];"
-                               "[s1][p]paletteuse=dither=bayer:bayer_scale=5",
-                               "-loop", "0", str(optgif)], optgif)
-                    # 静帧：PDF 用静帧 + HTML 点击前的封面
-                    run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "thumbnail",
-                               "-frames:v", "1", str(poster)], poster)
-                except Exception as e:
-                    failures.append({"did": did, "gif": fname, "error": str(e)}); im.decompose(); continue
-                fig = soup.new_tag("figure"); fig["class"] = "art-gif"
-                fig["data-gif"] = f"gif/doc-{did}/{stem}.gif"
-                fig["data-poster"] = f"poster/doc-{did}/{stem}.png"
-                im.replace_with(fig)
-            else:
-                webp = cfg.opt / "img" / f"doc-{did}" / f"{stem}.webp"
-                jpg = cfg.opt / "pdfimg" / f"doc-{did}" / f"{stem}.jpg"
-                try:
-                    run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "scale='min(1100,iw)':-2",
-                               "-c:v", "libwebp", "-quality", "72", str(webp)], webp)
-                    run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "scale='min(1600,iw)':-2",
-                               "-q:v", "5", str(jpg)], jpg)
-                except Exception as e:
-                    failures.append({"did": did, "img": fname, "error": str(e)}); im.decompose(); continue
-                for a in ("data-original", "src", "class", "width", "height"):
-                    if im.has_attr(a):
-                        del im[a]
-                im["class"] = "art-img"
-                im["data-img"] = f"img/doc-{did}/{stem}.webp"
-                im["data-jpg"] = f"pdfimg/doc-{did}/{stem}.jpg"
-
-        # ---- 附件 / 示例数据：正文里带文件后缀的下载链接 ----
-        # 规则（写死）：≤ ATTACH_LOCAL_MAX 才下本地随包带走（小示例数据）；超过的只留官方直链。
-        # data-attach-url 总是记上（PDF 始终用直链；大附件 HTML 也用直链）；
-        # data-attach-local 仅小文件才有（HTML 链本地副本，离线可下）。
-        for a in content.find_all("a", href=True):
-            full = urljoin(url, a["href"].strip())
-            if not ATT_EXT.search(full):
-                continue
-            durl = direct_download_url(full)
-            fname = unquote(os.path.basename(urlparse(durl).path)) or "file"
-            a["data-attach-url"] = durl
-            if not a.get_text(strip=True):
-                a.string = fname
-            dest = cfg.base / "files" / f"doc-{did}" / fname
-            if dest.exists() and dest.stat().st_size > 0:        # 之前下过的小文件，复用
-                a["data-attach-local"] = f"files/doc-{did}/{fname}"
-                continue
-            saved, err = download_capped(sess, durl, dest, ATTACH_LOCAL_MAX, headers={"Referer": url})
-            if saved:
-                a["data-attach-local"] = f"files/doc-{did}/{fname}"
-            elif err:
-                failures.append({"did": did, "attach": durl, "error": err})
-            else:
-                print(f"      · 大附件只留直链（>{ATTACH_LOCAL_MAX // 1048576}MB）: {fname}")
-        # 注：附件组件 .fj_list 多为 JS 动态加载，curl 通常取不到；如某产品附件只在 fj_list、
-        #     正文无下载链接，需在浏览器步骤补抓其直链（见 references/fanruan-platform.md）。
-
-        records.append({"did": did, "title": title, "html": str(content)})
-        print(f"  [{i}/{len(articles)}] doc-{did} {title} ✓")
+        rec, fails = scrape_article(cfg, sess, site, did, title)
+        failures.extend(fails)
+        if rec is None:
+            print(f"  [{i}/{len(articles)}] doc-{did} 跳过（{(fails[0].get('error') if fails else 'err')}）", flush=True)
+            continue
+        records.append(rec); done[did] = rec; new_n += 1
+        write_json_atomic(art_path, records)     # 每篇即落盘 -> 被超时打断也不丢已抓的
+        print(f"  [{i}/{len(articles)}] doc-{did} {rec['title']} ✓（已落盘）", flush=True)
         time.sleep(cfg.delay)
 
-    (cfg.base / "articles.json").write_text(
-        json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
-    (cfg.base / "failures.json").write_text(
-        json.dumps(failures, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[scrape] 完成 {len(records)} 篇，失败 {len(failures)}（见 failures.json）")
+    write_json_atomic(art_path, records)
+    write_json_atomic(cfg.base / "failures.json", failures)
+    left = len(articles) - len(records)
+    msg = f"[scrape] 本次新抓 {new_n}、复用 {skip_n}；累计 {len(records)}/{len(articles)} 篇，失败 {len(failures)}"
+    if left > 0:
+        why = "受 --limit 限制" if capped and not failures else "未抓完（超时/失败）"
+        msg += f"；还有 {left} 篇{why} —— 再次运行同一命令会自动跳过已抓篇目接着抓"
+    print(msg, flush=True)
 
 # ---------------- 阶段 2：HTML 站 + ZIP ----------------
 
@@ -663,6 +703,9 @@ def main():
     ap.add_argument("--ffmpeg", default=None); ap.add_argument("--ffprobe", default=None)
     ap.add_argument("--edge", default=None, help="Edge/Chrome 可执行路径")
     ap.add_argument("--delay", type=float, default=0.4, help="每篇抓取间隔秒")
+    ap.add_argument("--limit", type=int, default=0,
+                    help="本次最多新抓 N 篇（0=不限）。抓取可断点续：被超时打断后重跑同一命令会跳过已抓篇目；"
+                         "用 --limit 把全量分多次、每次都落在超时窗口内")
     ap.add_argument("--scrape", action="store_true"); ap.add_argument("--html", action="store_true")
     ap.add_argument("--pdf", action="store_true"); ap.add_argument("--all", action="store_true")
     cfg = ap.parse_args()
