@@ -1,0 +1,48 @@
+# 更新日志
+
+本项目所有显著变更记录于此。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
+
+> 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
+
+## [2.5.1] - 2026-06-18
+### Added
+- 项目 `README.md`：项目介绍、工作流程、验证状态与**现有局限**（含上千篇规模下搜索索引、片段数量、目录树渲染等可扩展性隐患）
+- 本 `CHANGELOG.md`
+
+## [2.5.0] - 2026-06-16
+### Added
+- 抓取**断点续**：每抓完一篇即原子写回 `articles.json`，被超时打断也不丢；重跑自动跳过已抓篇目接着抓
+- `--limit N`：本次最多新抓 N 篇，配合断点续把全量分多批、每批落在超时窗口内
+
+## [2.4.0] - 2026-06-16
+### Changed
+- HTML 改为**单页应用（SPA）**：`index.html` 常驻外壳 + 每篇正文导成 `assets/docs/doc-<did>.js` 片段，点目录树/搜索结果才懒加载注入，**每次只渲染一篇媒体**
+- 目录树**常驻、可折叠、多级嵌套**（原生 `<details>`），当前篇高亮并自动展开祖先；内链改写为 `#doc-<id>` 路由
+- 目录树宽度**可拖拽**（CSS 变量 `--navw` + `localStorage` 记忆 + 双击复位）
+### Fixed
+- 页面未设背景色，在深色模式（`prefers-color-scheme: dark`）下文字几乎不可见 → 强制白底 + `color-scheme:light`
+
+## [2.3.0] - 2026-06-16
+### Added
+- `download_capped`：边读边判大小，**绝不**落地超阈值文件
+### Changed
+- 附件按**体积分流**（阈值写死 `ATTACH_LOCAL_MAX=2MB`）：≤2MB 的示例数据下到本地随包带走，>2MB 的大附件只留官方在线直链，避免成品体积被撑爆
+
+## [2.2.0] - 2026-06-16
+### Changed
+- 规范 HTML 输出目录：根目录只留唯一入口 `index.html`，文章页收进 `pages/`，素材统一 `assets/<类型>/doc-<did>/`，`poster` 并入 per-doc 子目录；用 `window.__BASE__` 统一相对路径
+
+## [2.1.0] - 2026-06-16
+### Removed
+- 去掉 **GIF → MP4** 视频转换（整套不再使用 `<video>`）
+### Added
+- HTML 改为**多文件**（每篇 `doc-<did>.html` + `index.html` 入口）
+- 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
+- **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
+
+[2.5.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.5.0...v2.5.1
+[2.5.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.4.0...v2.5.0
+[2.4.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.3.0...v2.4.0
+[2.3.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.2.0...v2.3.0
+[2.2.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.1.0...v2.2.0
+[2.1.0]: https://github.com/D-Jiang/fanruan-help-archiver/releases/tag/v2.1.0
