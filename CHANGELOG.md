@@ -4,6 +4,23 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.6.1] - 2026-06-30
+### Fixed
+- 内联 `__TREE__` 转义 `</`：标题含 `</script>` 会提前闭合脚本、整页 JS 崩
+- `run_media`/ffmpeg 加超时：损坏/异常素材曾能让构建挂死
+### Changed
+- 每篇 HTML 只解析一次（片段 + 搜索正文复用），构建更快
+### Added
+- `ROADMAP.md`：优化方向与待办（含审计新发现的 PDF 大体量、CJK 分词范围等）
+
+## [2.6.0] - 2026-06-30
+### Changed
+- **搜索**改倒排索引 + CJK 二元分词（取代全量正文 JSON + 线性扫）：查询为交集命中（1500 篇 ~0.015ms）+ 防抖；标题命中优先；结果只显标题、跳转后正文高亮
+- **目录树**改数据驱动懒渲染：只先建顶层 + 直接子级（1605 节点初始 ~100 个 DOM），展开/深链才按需建路径
+- 落地页大产品（>200 篇）不再堆全量清单
+### Added
+- finebi 版本=slug 文档化（`finebi`=7.X / `finebi6.X`=6.X / `finebi-en`）
+
 ## [2.5.1] - 2026-06-18
 ### Added
 - 项目 `README.md`：项目介绍、工作流程、验证状态与**现有局限**（含上千篇规模下搜索索引、片段数量、目录树渲染等可扩展性隐患）
@@ -40,6 +57,8 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.6.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.0...v2.6.1
+[2.6.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.5.0...v2.5.1
 [2.5.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.4.0...v2.5.0
 [2.4.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.3.0...v2.4.0

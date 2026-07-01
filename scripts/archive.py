@@ -64,12 +64,15 @@ def all_dids(nodes, s=None):
 
 # ---------------- 媒体优化 ----------------
 
-def run_media(cmd, out_path):
+def run_media(cmd, out_path, timeout=180):
     out_path = Path(out_path)
     if out_path.exists() and out_path.stat().st_size > 0:
         return
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    r = subprocess.run(cmd, capture_output=True)
+    try:                                          # 加超时：损坏/异常素材曾能让 ffmpeg 挂住、整个构建卡死
+        r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"ffmpeg 超时（>{timeout}s）")
     if r.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
         raise RuntimeError((r.stderr or r.stdout or b"")[:600].decode("utf-8", "ignore"))
 
@@ -484,16 +487,15 @@ def search_tokens(text):
                 toks.add(run[j:j + 2])
     return toks
 
-def build_search_index(records):
+def build_search_index(entries):
     """倒排索引（标题/正文分开）+ CJK 二元分词：查询为索引命中（O(查询)）而非全表线性扫，扛上千篇。
-    结构：window.__SIDX__ = {D:[[did,title],…], T:{token:[docIdx,…]}, B:{token:[docIdx,…]}}（docIdx 升序）。"""
-    from bs4 import BeautifulSoup
+    结构：window.__SIDX__ = {D:[[did,title],…], T:{token:[docIdx,…]}, B:{token:[docIdx,…]}}（docIdx 升序）。
+    entries: [(did, title, body_text), …]——正文纯文本由调用方在生成片段时一并取，避免二次解析 HTML。"""
     D, T, B = [], {}, {}
-    for idx, rec in enumerate(records):
-        D.append([str(rec["did"]), rec["title"]])
-        for tok in search_tokens(rec["title"]):
+    for idx, (did, title, body) in enumerate(entries):
+        D.append([str(did), title])
+        for tok in search_tokens(title):
             T.setdefault(tok, []).append(idx)
-        body = re.sub(r"\s+", " ", BeautifulSoup(rec["html"], "html.parser").get_text(" ", strip=True))
         for tok in search_tokens(body):
             B.setdefault(tok, []).append(idx)
     payload = {"D": D, "T": T, "B": B}
@@ -520,13 +522,16 @@ def page_shell(cfg, tree_json, view_html):
             "<div id=\"tree\"></div></div>"
             "<div id=\"drag\" title=\"拖动调整目录树宽度（双击复位）\"></div>"
             f"<main id=\"view\">{view_html}</main>"
-            f"<script>window.__TREE__={tree_json};</script>{HTML_JS}</body></html>")
+            # 内联脚本里 </（如标题含 </script>）会提前闭合 <script>，转义成 <\\/ 防注入/破页
+            f"<script>window.__TREE__={tree_json.replace('</', '<\\/')};</script>{HTML_JS}</body></html>")
 
 
 def article_main(cfg, rec, did_set):
-    """生成一篇文章的正文 HTML 片段（注入根目录 index.html 的 #view，故素材用 assets/、内链用 #doc-）。"""
+    """生成一篇文章的正文 HTML 片段（注入根目录 index.html 的 #view，故素材用 assets/、内链用 #doc-）。
+    返回 (片段 HTML, 正文纯文本)——正文在改写前取，供搜索索引复用，避免二次解析。"""
     from bs4 import BeautifulSoup
     c = BeautifulSoup(rec["html"], "html.parser")
+    body_text = re.sub(r"\s+", " ", c.get_text(" ", strip=True))   # 改写前的干净正文（用于搜索）
     for im in c.select("img.art-img"):
         im["src"] = "assets/" + im["data-img"]
         im["loading"] = "lazy"; im["decoding"] = "async"
@@ -554,7 +559,7 @@ def article_main(cfg, rec, did_set):
         a["href"] = a["data-attach-url"]
         a["target"] = "_blank"; a["rel"] = "noopener"
         del a["data-attach-url"]
-    return f'<h1>{htmllib.escape(rec["title"])}</h1>{c}'
+    return f'<h1>{htmllib.escape(rec["title"])}</h1>{c}', body_text
 
 
 def build_landing(cfg, toc, present):
@@ -589,20 +594,21 @@ def stage_html(cfg):
     # SPA：index.html 是常驻外壳；每篇正文导成 assets/docs/doc-<did>.js（片段），
     # 点目录树/搜索结果才懒加载注入 #view → 浏览器每次只渲染一篇的媒体。
     present = {r["did"] for r in records}
-    sizes = []
+    sizes, entries = [], []
     for rec in records:
         did = str(rec["did"])
-        frag = article_main(cfg, rec, did_set)
+        frag, body_text = article_main(cfg, rec, did_set)   # 一次解析，正文纯文本一并取
         js = ("window.__DOCS=window.__DOCS||{};window.__DOCS["
               + json.dumps(did) + "]=" + json.dumps(frag, ensure_ascii=False) + ";")
         fp = site / "assets" / "docs" / f"doc-{did}.js"
         fp.write_text(js, encoding="utf-8")
         sizes.append(fp.stat().st_size)
+        entries.append((did, rec["title"], body_text))
 
     tree_json = json.dumps(build_tree_data(toc), ensure_ascii=False, separators=(",", ":"))
     (site / "index.html").write_text(
         page_shell(cfg, tree_json, build_landing(cfg, toc, present)), encoding="utf-8")
-    (site / "assets" / "search-index.js").write_text(build_search_index(records), encoding="utf-8")  # 倒排索引
+    (site / "assets" / "search-index.js").write_text(build_search_index(entries), encoding="utf-8")  # 倒排索引
 
     zip_path = shutil.make_archive(str(cfg.base / cfg.product), "zip", str(site))
     idx_kb = (site / "index.html").stat().st_size / 1024
