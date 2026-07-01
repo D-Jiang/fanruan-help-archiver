@@ -7,12 +7,16 @@
 | 产品 | slug | 首页 |
 |---|---|---|
 | Dora / Data Agent | `dora`（站内链接有时用别名 `dataagent`） | https://help.fanruan.com/dora/ |
-| FineBI | `finebi`（旧版 `finebi6.X`） | https://help.fanruan.com/finebi/ |
+| **FineBI 7.X**（当前默认） | `finebi` | https://help.fanruan.com/finebi/ |
+| **FineBI 6.X** | `finebi6.X` | https://help.fanruan.com/finebi6.X/ |
+| FineBI 7.0 英文 | `finebi-en` | https://help.fanruan.com/finebi-en/ |
 | FineReport | `finereport` | https://help.fanruan.com/finereport/ |
 | FineOps | `fineops` | https://help.fanruan.com/fineops/ |
 | FineDataLink | `finedatalink` | https://help.fanruan.com/finedatalink/ |
 
-> 换产品前，先在浏览器打开其首页确认 slug 与 jstree 文件名（个别产品命名可能略有差异）。
+> **版本即 slug**：同一产品的不同大版本是**不同的 slug**（独立的一套文档），不是同一套里的开关。FineBI 尤其要注意区分——`finebi` = **7.X**（首页有「您正在浏览 7.X，点击跳转 6.X」的提示），`finebi6.X` = **6.X**；更老的 5.1/5.0/4.1/4.0 也各有 slug。抓哪个版本就传哪个 slug（`--product finebi` 或 `--product finebi6.X`）。slug 里允许有点号/大写（如 `finebi6.X`），脚本对 slug 做了 `re.escape`，不受影响。
+>
+> 换产品/版本前，先在浏览器打开其首页确认 slug 与 jstree 文件名（个别命名可能略有差异；6.X 的 jstree 可能是 `jstree_finebi6.X.json` 或别的，以首页实际加载为准）。
 
 ## 目录树
 

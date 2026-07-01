@@ -60,7 +60,7 @@ site/
 
 片段注入根目录文档，故片段内**素材一律 `assets/…`、内链一律 `#doc-<id>`**（无相对前缀心智）。`index.html` 含目录树+落地清单，**KB 级、零 base64**，素材全部外链。
 
-1. **目录树（常驻，像官方）**：`category → <details>`（原生展开折叠、可多级嵌套）、`article → <a class="art" href="#doc-<did>" data-did="<did>">`、分隔线 → `<div class="sep">`。顶层 `<details open>`，深层默认折叠；激活某篇时自动 `open` 其所有祖先 `<details>` 并高亮。
+1. **目录树（常驻 + 懒渲染，扛上千节点）**：树以**数据**形式注入 `window.__TREE__`（`category {t,c}`、`article {t,d}`、`separator {t,s:1}`），`#tree` 初始为空，由 JS 懒建——**只先建顶层 + 其直接子级**（顶层 `<details open>`），更深层在展开/深链时才按需建该路径（避免上千节点一次性进 DOM；1500 篇实测初始 DOM 仅 ~100 个 details）。`article → <a class="art" href="#doc-<did>" data-did>`；激活某篇时沿 `__TREE__` 找祖先路径，逐级 `open`+建子级并高亮。
 2. **内容切换（hash 路由）**：点篇名 → `#doc-<did>` → `hashchange` → 懒加载 `assets/docs/doc-<did>.js`（file:// 下用 `<script>`，不能 `fetch`）→ 注入 `#view`。深链 `index.html#doc-13` 直达；空 hash / 点标题回落地清单；文内 `#锚点` 不拦截，交浏览器原生滚动。
 3. **静态图**：`<img src="assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（外链 + 真懒加载是消除卡顿的关键）。
 4. **动图 = 静帧封面 + 播放/停止按钮 + 压缩 GIF**（**不用 `<video>`**）：
@@ -72,7 +72,7 @@ site/
    ```
    点击委托（委托在 `document` 上，注入新片段后仍生效）：首次点插入 `<img>` 播压缩 GIF，再点移除该 `<img>`、还原静帧（释放解码内存、停 CPU 循环）。
 5. **内链改写**：正文里 `https://help.fanruan.com/(<product>|dataagent)/doc-view-<id>.html` 且 id 在本套 → 改 `#doc-<id>`（SPA 路由）；指向**其它产品**（finebi/fineops/finereport…）的链接**保留外链**。注意有的产品站内链接用 `dataagent` 作 `dora` 别名路径，需一并识别。
-6. **搜索**：每篇 `{t:标题, d:did, x:正文纯文本}` 写进 `assets/search-index.js`（`window.__SEARCH__=[…]`），首次聚焦才用 `<script>` 懒加载（**file:// 下 `fetch` 被同源策略拦截**）。排序**标题命中在前、正文在后**（带摘要）；点结果 → `#doc-<did>` 并高亮正文匹配。
+6. **搜索（倒排索引 + CJK 二元分词，扛上千篇）**：构建期建**倒排索引** `window.__SIDX__ = {D:[[did,title],…], T:{token:[docIdx]}, B:{token:[docIdx]}}` 写进 `assets/search-index.js`（标题 `T`/正文 `B` 分开）。分词：ASCII 整词 + **CJK bigram**（二元），**构建端 Python 与查询端 JS 必须同一套**。首次聚焦才 `<script>` 懒加载（**file:// 下 `fetch` 被拦**）。查询：把输入同样分词 → 各 token 取 postings → **升序交集**（命中而非线性扫，1500 篇实测 ~0.015ms），输入**防抖**；`T` 命中（标题）在前、`B` 命中（正文）在后；`<2` 字或无 token 的查询退化为**标题子串扫**。结果**只显示标题**（为省体积不带正文摘要），点结果 → `#doc-<did>` 并在正文内高亮原始查询串。
 7. **目录树宽度可调**：右缘 `#drag` 手柄拖拽改 `--navw`（CSS 变量，clamp 180–640px），`localStorage` 记忆，双击复位 300px。
 8. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 只发这一个 zip；解压双击 `index.html` 即用。
 

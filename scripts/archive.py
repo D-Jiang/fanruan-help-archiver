@@ -337,10 +337,10 @@ HTML_JS = """
   var DOCS = window.__DOCS = window.__DOCS || {};
   var view = document.getElementById('view');
   var tree = document.getElementById('tree');
-  var LANDING = view.innerHTML;          // 初始落地内容（文章清单），点标题/空 hash 时还原
+  var LANDING = view.innerHTML;
   var BASE_TITLE = document.title;
 
-  // 动图：点击播放压缩 GIF；再点停止并移除，释放解码内存（事件委托，注入新片段后仍生效）
+  // ---- 动图：点击播放压缩 GIF；再点停止并移除，释放解码内存（委托，注入新片段后仍生效）----
   document.addEventListener('click', function(e){
     var b = e.target.closest && e.target.closest('.vplay-btn'); if(!b) return;
     var f = b.closest('.vplay'); if(!f) return;
@@ -355,93 +355,96 @@ HTML_JS = """
     f.classList.add('played'); b.innerHTML='&#9632; 停止'; f.appendChild(img);
   });
 
-  // 正文片段懒加载（file:// 下用 <script> 而非 fetch）：点一篇才加载那一篇，只渲染本篇媒体
-  function ensureDoc(did, cb){
-    if(DOCS[did]!=null){ cb(DOCS[did]); return; }
+  // ---- 目录树：懒渲染（上千节点不一次性进 DOM；顶层先建，展开分类才建其子）----
+  function makeNode(node, depth){
+    if(node.s){ var d=document.createElement('div'); d.className='sep'; d.textContent=node.t; return d; }
+    if(node.d!=null){ var a=document.createElement('a'); a.className='art'; a.href='#doc-'+node.d; a.setAttribute('data-did',node.d); a.textContent=node.t; return a; }
+    var det=document.createElement('details'); det.className='cat'; det._node=node; det._built=false;
+    var s=document.createElement('summary'); s.textContent=node.t; det.appendChild(s);
+    var kids=document.createElement('div'); kids.className='kids'; det.appendChild(kids);
+    det.addEventListener('toggle', function(){ if(det.open && !det._built) populate(det); });
+    if(depth===0){ det.open=true; populate(det); }       // 顶层默认展开一层
+    return det;
+  }
+  function populate(det){ det._built=true; var f=document.createDocumentFragment();
+    (det._node.c||[]).forEach(function(ch){ f.appendChild(makeNode(ch,1)); }); det.querySelector('.kids').appendChild(f); }
+  (function(){ var f=document.createDocumentFragment(); (window.__TREE__||[]).forEach(function(n){ f.appendChild(makeNode(n,0)); }); tree.appendChild(f); })();
+  var PATH={}; (function walk(arr, trail){ (arr||[]).forEach(function(n){ if(n.d!=null) PATH[n.d]=trail; else if(n.c) walk(n.c, trail.concat([n])); }); })(window.__TREE__, []);
+  function findDet(container, node){ var ch=container.children; for(var i=0;i<ch.length;i++){ if(ch[i].tagName==='DETAILS' && ch[i]._node===node) return ch[i]; } return null; }
+  function reveal(did){ var trail=PATH[did]; if(!trail) return null; var container=tree;
+    for(var i=0;i<trail.length;i++){ var det=findDet(container, trail[i]); if(!det) return null; det.open=true; if(!det._built) populate(det); container=det.querySelector('.kids'); }
+    return container.querySelector('a.art[data-did="'+did+'"]'); }
+  function setActive(did){ var prev=tree.querySelector('a.art.active'); if(prev) prev.classList.remove('active');
+    var a=reveal(did); if(a){ a.classList.add('active'); a.scrollIntoView({block:'nearest'}); } }
+
+  // ---- 正文片段懒加载（file:// 下用 <script> 而非 fetch）：点一篇才加载，只渲染本篇媒体 ----
+  function ensureDoc(did, cb){ if(DOCS[did]!=null){ cb(DOCS[did]); return; }
     var s=document.createElement('script'); s.src='assets/docs/doc-'+did+'.js';
-    s.onload=function(){ cb(DOCS[did]); };
-    s.onerror=function(){ cb(null); };
-    document.head.appendChild(s);
-  }
-  function setActive(did){
-    var cur=null;
-    tree.querySelectorAll('a.art').forEach(function(a){ var on=a.getAttribute('data-did')===did; a.classList.toggle('active',on); if(on)cur=a; });
-    if(cur){ var p=cur.parentNode; while(p && p!==document){ if(p.tagName==='DETAILS') p.open=true; p=p.parentNode; }
-      cur.scrollIntoView({block:'nearest'}); }
-  }
-  function highlight(root, raw){
-    var ql=raw.toLowerCase(), first=null, w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null), ns=[];
+    s.onload=function(){ cb(DOCS[did]); }; s.onerror=function(){ cb(null); }; document.head.appendChild(s); }
+  function highlight(root, raw){ var ql=raw.toLowerCase(), first=null, w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null), ns=[];
     while(w.nextNode()){ var n=w.currentNode, pn=n.parentNode&&n.parentNode.nodeName;
       if(pn!=='SCRIPT'&&pn!=='STYLE'&&pn!=='MARK'&&n.nodeValue.toLowerCase().indexOf(ql)>=0) ns.push(n); }
-    ns.forEach(function(n){ var t=n.nodeValue, lt=t.toLowerCase(), i=lt.indexOf(ql); if(i<0)return;
-      var fr=document.createDocumentFragment(), last=0;
-      while(i>=0){ fr.appendChild(document.createTextNode(t.slice(last,i)));
-        var m=document.createElement('mark'); m.className='hit'; m.textContent=t.slice(i,i+ql.length);
-        fr.appendChild(m); if(!first)first=m; last=i+ql.length; i=lt.indexOf(ql,last); }
+    ns.forEach(function(n){ var t=n.nodeValue, lt=t.toLowerCase(), i=lt.indexOf(ql); if(i<0)return; var fr=document.createDocumentFragment(), last=0;
+      while(i>=0){ fr.appendChild(document.createTextNode(t.slice(last,i))); var m=document.createElement('mark'); m.className='hit'; m.textContent=t.slice(i,i+ql.length); fr.appendChild(m); if(!first)first=m; last=i+ql.length; i=lt.indexOf(ql,last); }
       fr.appendChild(document.createTextNode(t.slice(last))); n.parentNode.replaceChild(fr,n); });
-    if(first) first.scrollIntoView({block:'center'});
-  }
-  function showDoc(did, q){
-    ensureDoc(did, function(html){
+    if(first) first.scrollIntoView({block:'center'}); }
+  function showDoc(did, q){ ensureDoc(did, function(html){
       view.innerHTML = html || '<p class="err">未能加载该文章片段（assets/docs/doc-'+did+'.js）。</p>';
       window.scrollTo(0,0); setActive(did);
       var h1=view.querySelector('h1'); document.title=(h1?h1.textContent+' · ':'')+BASE_TITLE;
-      if(q) highlight(view, q);
-    });
-  }
-  function showLanding(){ view.innerHTML=LANDING; window.scrollTo(0,0);
-    tree.querySelectorAll('a.art.active').forEach(function(a){a.classList.remove('active');}); document.title=BASE_TITLE; }
-  function route(initial){
-    var h=location.hash.replace(/^#/,''), m=h.match(/^doc-(.+)$/);
-    if(m){ showDoc(m[1], window.__pendingQ); window.__pendingQ=null; }
-    else if(initial || h===''){ showLanding(); }
-    // 其它 #锚点：交给浏览器原生滚动到文内位置，不拦截
-  }
+      if(q) highlight(view, q); }); }
+  function showLanding(){ view.innerHTML=LANDING; window.scrollTo(0,0); var a=tree.querySelector('a.art.active'); if(a)a.classList.remove('active'); document.title=BASE_TITLE; }
+  function route(initial){ var h=location.hash.replace(/^#/,''), m=h.match(/^doc-(.+)$/);
+    if(m){ showDoc(m[1], window.__pendingQ); window.__pendingQ=null; } else if(initial || h===''){ showLanding(); } }
   window.addEventListener('hashchange', function(){ route(false); });
 
-  // 搜索：首次聚焦懒加载索引；标题命中优先、正文命中其次（带摘要）；点结果切正文并高亮
+  // ---- 搜索：倒排索引 + CJK 二元分词（与构建端同一套），查询为命中而非线性扫；标题命中优先 ----
+  function tokenize(s){ s=s.toLowerCase(); var toks=[], m, re1=/[a-z0-9]+/g, re2=/[\\u4e00-\\u9fff]+/g;
+    while((m=re1.exec(s))) toks.push(m[0]);
+    while((m=re2.exec(s))){ var run=m[0]; if(run.length===1) toks.push(run); else for(var i=0;i<run.length-1;i++) toks.push(run.substr(i,2)); }
+    return toks; }
+  function inter(a,b){ var r=[],i=0,j=0; while(i<a.length&&j<b.length){ if(a[i]===b[j]){r.push(a[i]);i++;j++;} else if(a[i]<b[j])i++; else j++; } return r; }
+  function interAll(map, toks){ var lists=[]; for(var i=0;i<toks.length;i++){ var p=map[toks[i]]; if(!p) return []; lists.push(p); }
+    if(!lists.length) return []; lists.sort(function(a,b){return a.length-b.length;}); var acc=lists[0]; for(var i=1;i<lists.length&&acc.length;i++) acc=inter(acc, lists[i]); return acc; }
   (function(){
     var box=document.getElementById('search-box'), panel=document.getElementById('search-results'); if(!box)return;
-    var loaded=false,loading=false,q=[];
+    var loaded=false, loading=false, q=[], timer=null;
     function ensure(cb){ if(loaded){cb();return;} q.push(cb); if(loading)return; loading=true;
       var s=document.createElement('script'); s.src='assets/search-index.js';
-      s.onload=function(){loaded=true;q.forEach(function(f){f();});q=[];};
-      s.onerror=function(){loading=false;}; document.head.appendChild(s); }
+      s.onload=function(){loaded=true;q.forEach(function(f){f();});q=[];}; s.onerror=function(){loading=false;}; document.head.appendChild(s); }
     function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-    function snip(t,ql){var i=t.toLowerCase().indexOf(ql);if(i<0)return'';var a=Math.max(0,i-30),b=Math.min(t.length,i+ql.length+50);
-      return (a>0?'…':'')+esc(t.slice(a,i))+'<mark>'+esc(t.slice(i,i+ql.length))+'</mark>'+esc(t.slice(i+ql.length,b))+(b<t.length?'…':'');}
-    function run(){ var raw=box.value.trim(), ql=raw.toLowerCase();
-      if(!ql){panel.hidden=true;panel.innerHTML='';return;}
-      ensure(function(){ var idx=window.__SEARCH__||[], T=[], B=[];
-        idx.forEach(function(it){ if(it.t.toLowerCase().indexOf(ql)>=0)T.push(it); else if(it.x.toLowerCase().indexOf(ql)>=0)B.push(it); });
-        function row(it,s){ return '<a class="sr" href="#doc-'+it.d+'" data-did="'+esc(it.d)+'" data-q="'+esc(raw)+'"><span class="sr-t">'+esc(it.t)+'</span>'+(s?'<span class="sr-s">'+s+'</span>':'')+'</a>'; }
-        var h=''; T.forEach(function(it){h+=row(it,'');});
-        if(T.length&&B.length)h+='<div class="sr-sep">正文匹配</div>';
-        B.forEach(function(it){h+=row(it,snip(it.x,ql));});
-        panel.innerHTML=h||'<div class="sr-none">无匹配</div>'; panel.hidden=false; });
-    }
-    box.addEventListener('input',run);
-    box.addEventListener('focus',function(){ensure(function(){});});
-    panel.addEventListener('click',function(e){ var a=e.target.closest('.sr'); if(!a)return; e.preventDefault();
+    function render(raw){ var X=window.__SIDX__; if(!X) return; var D=X.D, ql=raw.toLowerCase(), toks=tokenize(raw), T, B, i;
+      if(raw.length<2 || !toks.length){ T=[]; for(i=0;i<D.length;i++){ if(D[i][1].toLowerCase().indexOf(ql)>=0){ T.push(i); if(T.length>=50) break; } } B=[]; }
+      else { T=interAll(X.T, toks); var b=interAll(X.B, toks), ts={}; for(i=0;i<T.length;i++) ts[T[i]]=1; B=[]; for(i=0;i<b.length;i++){ if(!ts[b[i]]) B.push(b[i]); } }
+      var h='', cap=50, shown=0;
+      function row(i){ var did=D[i][0]; return '<a class="sr" href="#doc-'+did+'" data-did="'+esc(did)+'" data-q="'+esc(raw)+'"><span class="sr-t">'+esc(D[i][1])+'</span></a>'; }
+      for(i=0;i<T.length&&shown<cap;i++,shown++) h+=row(T[i]);
+      if(T.length&&B.length&&shown<cap) h+='<div class="sr-sep">正文匹配</div>';
+      for(i=0;i<B.length&&shown<cap;i++,shown++) h+=row(B[i]);
+      var total=T.length+B.length; if(total>cap) h+='<div class="sr-sep">… 共 '+total+' 条，仅列前 '+cap+'</div>';
+      panel.innerHTML = h || '<div class="sr-none">无匹配</div>'; panel.hidden=false; }
+    function run(){ var raw=box.value.trim(); if(!raw){ panel.hidden=true; panel.innerHTML=''; return; } ensure(function(){ render(raw); }); }
+    box.addEventListener('input', function(){ clearTimeout(timer); timer=setTimeout(run, 120); });   // 防抖
+    box.addEventListener('focus', function(){ ensure(function(){}); });
+    panel.addEventListener('click', function(e){ var a=e.target.closest('.sr'); if(!a)return; e.preventDefault();
       var did=a.getAttribute('data-did'); window.__pendingQ=a.getAttribute('data-q')||''; panel.hidden=true;
-      if(location.hash==='#doc-'+did){ showDoc(did, window.__pendingQ); window.__pendingQ=null; } else { location.hash='doc-'+did; } });
-    document.addEventListener('click',function(e){ if(!e.target.closest('#search-wrap'))panel.hidden=true; });
+      if(location.hash==='#doc-'+did){ showDoc(did, window.__pendingQ); window.__pendingQ=null; } else location.hash='doc-'+did; });
+    document.addEventListener('click', function(e){ if(!e.target.closest('#search-wrap')) panel.hidden=true; });
   })();
 
-  // 侧栏宽度可拖拽 + 记忆（拖右缘手柄；双击复位 300px）
-  (function(){
-    var drag=document.getElementById('drag'); if(!drag)return; var KEY='fr_navw', MIN=180, MAX=640;
+  // ---- 侧栏宽度可拖拽 + 记忆（拖右缘手柄；双击复位 300px）----
+  (function(){ var drag=document.getElementById('drag'); if(!drag)return; var KEY='fr_navw', MIN=180, MAX=640;
     function setW(w){ document.documentElement.style.setProperty('--navw', Math.max(MIN,Math.min(MAX,w))+'px'); }
     try{ var w=localStorage.getItem(KEY); if(w) setW(parseInt(w,10)); }catch(e){}
     var on=false;
-    drag.addEventListener('mousedown',function(e){ on=true; drag.classList.add('dragging'); document.body.classList.add('resizing'); e.preventDefault(); });
-    window.addEventListener('mousemove',function(e){ if(on) setW(e.clientX); });
-    window.addEventListener('mouseup',function(){ if(!on)return; on=false; drag.classList.remove('dragging'); document.body.classList.remove('resizing');
+    drag.addEventListener('mousedown', function(e){ on=true; drag.classList.add('dragging'); document.body.classList.add('resizing'); e.preventDefault(); });
+    window.addEventListener('mousemove', function(e){ if(on) setW(e.clientX); });
+    window.addEventListener('mouseup', function(){ if(!on)return; on=false; drag.classList.remove('dragging'); document.body.classList.remove('resizing');
       try{ localStorage.setItem(KEY, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--navw'),10)); }catch(e){} });
-    drag.addEventListener('dblclick',function(){ setW(300); try{localStorage.setItem(KEY,300);}catch(e){} });
+    drag.addEventListener('dblclick', function(){ setW(300); try{localStorage.setItem(KEY,300);}catch(e){} });
   })();
 
-  route(true);            // 初次：按 hash 决定显示落地页还是某篇
+  route(true);
 })();
 </script>
 """
@@ -452,20 +455,49 @@ HTML_JS = """
 #   site/assets/{img,gif,poster,files}/...  +  site/assets/search-index.js
 # 片段注入根目录文档，故片段内素材用 assets/、内链用 #doc-<id>（SPA 路由）。
 
-def render_tree(nodes, depth=0):
-    # 目录树：category -> <details>（原生展开折叠，多级嵌套）；article -> <a href="#doc-<did>">；分隔线 -> <div>
+def build_tree_data(nodes):
+    # 目录树「数据」（供前端懒渲染，上千节点不一次性进 DOM）：
+    #   category -> {t,c:[...]}；article -> {t,d:did}；separator -> {t,s:1}
     out = []
     for n in nodes:
-        t = htmllib.escape(n["title"]); typ = n["type"]; did = n.get("did")
+        typ = n["type"]
         if typ == "article":
-            out.append(f'<a class="art" href="#doc-{did}" data-did="{did}">{t}</a>')
+            out.append({"t": n["title"], "d": str(n["did"])})
         elif typ == "separator":
-            out.append(f'<div class="sep">{t}</div>')
+            out.append({"t": n["title"], "s": 1})
         else:
-            kids = render_tree(n["children"], depth + 1) if n.get("children") else ""
-            op = " open" if depth == 0 else ""        # 顶层默认展开，深层默认折叠（命中时自动展开祖先）
-            out.append(f'<details class="cat"{op}><summary>{t}</summary><div class="kids">{kids}</div></details>')
-    return "".join(out)
+            out.append({"t": n["title"], "c": build_tree_data(n.get("children", []))})
+    return out
+
+# 分词（构建端 Python 与查询端 JS 必须一致）：ASCII 整词 + CJK 二元（bigram）；单 CJK 字也入索引。
+def search_tokens(text):
+    text = text.lower()
+    toks = set()
+    for m in re.finditer(r"[a-z0-9]+", text):
+        toks.add(m.group(0))
+    for m in re.finditer(r"[一-鿿]+", text):
+        run = m.group(0)
+        if len(run) == 1:
+            toks.add(run)
+        else:
+            for j in range(len(run) - 1):
+                toks.add(run[j:j + 2])
+    return toks
+
+def build_search_index(records):
+    """倒排索引（标题/正文分开）+ CJK 二元分词：查询为索引命中（O(查询)）而非全表线性扫，扛上千篇。
+    结构：window.__SIDX__ = {D:[[did,title],…], T:{token:[docIdx,…]}, B:{token:[docIdx,…]}}（docIdx 升序）。"""
+    from bs4 import BeautifulSoup
+    D, T, B = [], {}, {}
+    for idx, rec in enumerate(records):
+        D.append([str(rec["did"]), rec["title"]])
+        for tok in search_tokens(rec["title"]):
+            T.setdefault(tok, []).append(idx)
+        body = re.sub(r"\s+", " ", BeautifulSoup(rec["html"], "html.parser").get_text(" ", strip=True))
+        for tok in search_tokens(body):
+            B.setdefault(tok, []).append(idx)
+    payload = {"D": D, "T": T, "B": B}
+    return "window.__SIDX__=" + json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + ";"
 
 def rewrite_links(soup, product, did_set):
     # 站内他篇文章链接 -> SPA 路由 #doc-<id>（点了在右侧切换正文）；他产品链接保留外链
@@ -476,7 +508,8 @@ def rewrite_links(soup, product, did_set):
         if m and m.group(1) in did_set:
             a["href"] = "#doc-" + m.group(1)
 
-def page_shell(cfg, tree_html, view_html):
+def page_shell(cfg, tree_json, view_html):
+    # 目录树以数据形式注入 window.__TREE__，由 HTML_JS 懒渲染（#tree 初始为空）
     return ("<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             f"<title>{htmllib.escape(cfg.product)} 帮助文档</title><style>{HTML_CSS}</style></head><body>"
@@ -484,9 +517,10 @@ def page_shell(cfg, tree_html, view_html):
             "<div id=\"search-wrap\"><input id=\"search-box\" type=\"search\" "
             "placeholder=\"搜索标题 / 正文…\" autocomplete=\"off\">"
             "<div id=\"search-results\" hidden></div></div>"
-            f"<div id=\"tree\">{tree_html}</div></div>"
+            "<div id=\"tree\"></div></div>"
             "<div id=\"drag\" title=\"拖动调整目录树宽度（双击复位）\"></div>"
-            f"<main id=\"view\">{view_html}</main>{HTML_JS}</body></html>")
+            f"<main id=\"view\">{view_html}</main>"
+            f"<script>window.__TREE__={tree_json};</script>{HTML_JS}</body></html>")
 
 
 def article_main(cfg, rec, did_set):
@@ -524,15 +558,16 @@ def article_main(cfg, rec, did_set):
 
 
 def build_landing(cfg, toc, present):
-    arts = flatten_articles(toc)
-    items = "".join(
-        f'<li><a href="#doc-{d}">{htmllib.escape(t)}</a></li>'
-        for d, t in arts if d in present)
-    return (f'<h1>{htmllib.escape(cfg.product)} 帮助文档（离线合集）</h1>'
-            f'<p class="lead">共 {len(present)} 篇。左侧目录树常驻、可展开折叠（点篇名即在此处切换正文）；'
-            f'顶部搜索框可搜<strong>标题与正文</strong>（标题匹配优先，其次正文）；'
-            f'正文动图<strong>点击播放、再次点击停止并释放</strong>；目录树右缘可拖拽调宽。</p>'
-            f'<ul class="alist">{items}</ul>')
+    intro = (f'<h1>{htmllib.escape(cfg.product)} 帮助文档（离线合集）</h1>'
+             f'<p class="lead">共 {len(present)} 篇。左侧目录树常驻、可展开折叠（点篇名即在此处切换正文）；'
+             f'顶部搜索框可搜<strong>标题与正文</strong>（标题匹配优先，其次正文）；'
+             f'正文动图<strong>点击播放、再次点击停止并释放</strong>；目录树右缘可拖拽调宽。</p>')
+    if len(present) <= 200:                       # 篇目不多时给出全部清单；大产品上千篇则不堆 DOM
+        arts = flatten_articles(toc)
+        items = "".join(f'<li><a href="#doc-{d}">{htmllib.escape(t)}</a></li>'
+                        for d, t in arts if d in present)
+        return intro + f'<ul class="alist">{items}</ul>'
+    return intro + '<p class="lead">文章较多，请用左侧目录树或顶部搜索浏览。</p>'
 
 
 def stage_html(cfg):
@@ -554,7 +589,7 @@ def stage_html(cfg):
     # SPA：index.html 是常驻外壳；每篇正文导成 assets/docs/doc-<did>.js（片段），
     # 点目录树/搜索结果才懒加载注入 #view → 浏览器每次只渲染一篇的媒体。
     present = {r["did"] for r in records}
-    search_idx, sizes = [], []
+    sizes = []
     for rec in records:
         did = str(rec["did"])
         frag = article_main(cfg, rec, did_set)
@@ -563,20 +598,18 @@ def stage_html(cfg):
         fp = site / "assets" / "docs" / f"doc-{did}.js"
         fp.write_text(js, encoding="utf-8")
         sizes.append(fp.stat().st_size)
-        text = re.sub(r"\s+", " ", BeautifulSoup(rec["html"], "html.parser").get_text(" ", strip=True))
-        search_idx.append({"t": rec["title"], "d": did, "x": text})
 
+    tree_json = json.dumps(build_tree_data(toc), ensure_ascii=False, separators=(",", ":"))
     (site / "index.html").write_text(
-        page_shell(cfg, render_tree(toc), build_landing(cfg, toc, present)), encoding="utf-8")
-    (site / "assets" / "search-index.js").write_text(
-        "window.__SEARCH__=" + json.dumps(search_idx, ensure_ascii=False) + ";", encoding="utf-8")
+        page_shell(cfg, tree_json, build_landing(cfg, toc, present)), encoding="utf-8")
+    (site / "assets" / "search-index.js").write_text(build_search_index(records), encoding="utf-8")  # 倒排索引
 
     zip_path = shutil.make_archive(str(cfg.base / cfg.product), "zip", str(site))
     idx_kb = (site / "index.html").stat().st_size / 1024
     avg_kb = (sum(sizes) / len(sizes) / 1024) if sizes else 0
     sidx_kb = (site / "assets" / "search-index.js").stat().st_size / 1024
-    print(f"[html] SPA：index 外壳 {idx_kb:.0f}KB + {len(records)} 篇片段(assets/docs/，均 {avg_kb:.0f}KB)"
-          f" + 搜索索引 {sidx_kb:.0f}KB -> {site}")
+    print(f"[html] SPA：index 外壳 {idx_kb:.0f}KB（含目录树数据，懒渲染）+ {len(records)} 篇片段(assets/docs/，均 {avg_kb:.1f}KB)"
+          f" + 倒排搜索索引 {sidx_kb:.0f}KB -> {site}")
     print(f"[html] 打包 -> {zip_path}")
     big = [records[i]["did"] for i, s in enumerate(sizes) if s > 8 * 1048576]
     if big:
