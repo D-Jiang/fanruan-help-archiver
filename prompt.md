@@ -24,11 +24,9 @@
 - 两样都要 → `--all`
 
 **执行流程**：
-1. **取目录树（唯一要浏览器的一步）**：用浏览器工具打开 `https://help.fanruan.com/<product>/`，在页面上下文执行
-   `fetch('/<product>/core/data/jstree_<product>.json?'+Date.now(),{headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.text())`
-   把原始 JSON 存成 `<workdir>/raw_tree.json`；然后
-   `python <工具路径>/fanruan-help-archiver/scripts/build_toc.py <workdir>/raw_tree.json <workdir>/toc.json`。
-   （curl/requests 直接请求该 JSON 会返回空，必须浏览器同源 fetch；正文页 `doc-view-N.html` 则 curl 能直接抓。）
+1. **取目录树（纯脚本，不用浏览器）**：
+   `python <工具路径>/fanruan-help-archiver/scripts/archive.py --product <product> --base-dir <workdir> --fetch-toc`
+   （真实端点在**站点根** `https://help.fanruan.com/core/data/jstree_<product>.json`，普通 requests 直接返回完整 JSON；`--scrape` 时 toc 缺失也会自动取。以前误以为"必须浏览器"，是因为 URL 多了 `/<product>/` 前缀 → 空/404。）正文页 `doc-view-N.html` 同样 requests 直接抓。
 2. **构建**：
    `python <工具路径>/fanruan-help-archiver/scripts/archive.py --product <product> --base-dir <workdir> <按上面选的参数>`
    找不到 ffmpeg/Edge 时用 `--ffmpeg / --ffprobe / --edge` 显式指定。

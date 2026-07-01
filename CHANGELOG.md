@@ -4,6 +4,15 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.7.0] - 2026-06-30
+### Added
+- `archive.py --fetch-toc`：纯 `requests` 直接取目录树写 `toc.json`（`--scrape` 时 toc 缺失会自动取）——**取消浏览器步骤，全流程纯脚本**
+### Fixed
+- 目录树端点纠正：真实在**站点根** `/core/data/jstree_<slug>.json`；旧的 `/<product>/core/...`（多了 `/<product>/`）对所有客户端都返回空/404，正是过去误以为"必须浏览器"的原因
+### Changed
+- 各产品真实文章数（实取）：dora ~58、fineops 211、finedatalink 974、finebi 1262、finebi6.X 1370、finereport 2414
+- 同步 SKILL / prompt / build_toc / README / fanruan-platform / ROADMAP
+
 ## [2.6.1] - 2026-06-30
 ### Fixed
 - 内联 `__TREE__` 转义 `</`：标题含 `</script>` 会提前闭合脚本、整页 JS 崩
@@ -57,6 +66,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.7.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.5.1...v2.6.0
 [2.5.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.5.0...v2.5.1

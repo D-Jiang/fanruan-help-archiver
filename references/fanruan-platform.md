@@ -16,16 +16,13 @@
 
 > **版本即 slug**：同一产品的不同大版本是**不同的 slug**（独立的一套文档），不是同一套里的开关。FineBI 尤其要注意区分——`finebi` = **7.X**（首页有「您正在浏览 7.X，点击跳转 6.X」的提示），`finebi6.X` = **6.X**；更老的 5.1/5.0/4.1/4.0 也各有 slug。抓哪个版本就传哪个 slug（`--product finebi` 或 `--product finebi6.X`）。slug 里允许有点号/大写（如 `finebi6.X`），脚本对 slug 做了 `re.escape`，不受影响。
 >
-> 换产品/版本前，先在浏览器打开其首页确认 slug 与 jstree 文件名（个别命名可能略有差异；6.X 的 jstree 可能是 `jstree_finebi6.X.json` 或别的，以首页实际加载为准）。
+> 换产品/版本时，jstree 文件名就是 `jstree_<slug>.json`（`finebi6.X` → `jstree_finebi6.X.json`，已验证）。`archive.py --fetch-toc --product <slug>` 直接取；取回是完整 JSON 即 slug 正确，返回空/404 就是 slug 不对。
 
 ## 目录树
 
-- **数据源**：`GET /<product>/core/data/jstree_<product>.json`（首页用 `$.ajax` 同步加载）。
-- **坑**：纯 curl / requests / Invoke-WebRequest 请求该 JSON **返回空 body**（服务端对非浏览器/缺会话返回空）。→ 用**浏览器同源 fetch**：
-  ```js
-  fetch('/'+P+'/core/data/jstree_'+P+'.json?'+Date.now(),{headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.text())
-  ```
-- **退路**（同源 fetch 也被挡时）：读 ExtJS 内存模型——
+- **数据源（关键：在站点根 `/core/`，不是 `/<product>/core/`）**：`GET https://help.fanruan.com/core/data/jstree_<product>.json`。该端点对**普通 requests 直接返回完整 JSON**，无需 cookie/浏览器/特殊头（给个正常 UA 即可）。`archive.py` 的 `fetch_toc()` 就是这么取的：`--fetch-toc`（或 `--scrape` 时 toc 缺失会自动取）。**取目录树不再需要浏览器。**
+- **历史坑（已澄清，别再踩）**：过去以为"必须浏览器同源 fetch、服务端挡非浏览器"，**其实是 URL 错了**——之前用 `/<product>/core/data/jstree_<product>.json`（多了 `/<product>/` 前缀），该路径**对所有客户端（含浏览器同源 fetch）都返回空/404**，才被误读成"挡爬虫"。换成**站点根**路径后纯 requests 即可。
+- **退路**（万一某产品端点异常）：浏览器里读 ExtJS 内存模型——
   ```js
   let tp; Ext.ComponentMgr.all.each(c=>{ if(c.getRootNode&&c.getRootNode()) tp=c; });
   // 递归 tp.getRootNode().childNodes；每个 node.attributes 有 text / href / did
@@ -56,6 +53,15 @@
 
 部分文章有 rowspan/colspan 合并单元格的表格，markdownify 转 markdown 会错位。→ HTML/PDF 渲染时**保留原始 HTML 表格**，不要转成 markdown 表格再渲染。
 
-## 已知规模参考（Dora，2026-06）
+## 已知规模参考（各产品文章数，来自 jstree，2026-06）
 
-70 节点 / 51 篇文章 / 69 个 GIF（最大单个 ~22MB）。其它产品文档量可能大得多（finebi/finereport 成百上千篇），注意抓取节流（每篇间隔 0.3–1s）与磁盘占用。
+| 产品 | 文章数 | 备注 |
+|---|---|---|
+| dora | ~58 | 69 个 GIF（最大单个 ~22MB） |
+| fineops | ~211 | |
+| finedatalink | ~974 | |
+| **finebi**（7.X） | **~1262** | 上千篇 |
+| **finebi6.X** | **~1370** | 上千篇 |
+| **finereport** | **~2414** | 最大 |
+
+上千篇的产品（finebi/finereport）务必注意：抓取节流（每篇 0.3–1s）+ **断点续 `--limit` 分批**、磁盘/成品体积、PDF 阶段耗时（见 `../ROADMAP.md`）。数字随官方更新会变，以 `--fetch-toc` 实取为准。

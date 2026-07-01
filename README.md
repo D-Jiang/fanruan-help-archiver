@@ -12,14 +12,14 @@
 ## 工作流程
 
 ```
-①取目录树(浏览器同源 fetch jstree JSON) → build_toc.py → toc.json
-②抓正文+图+附件(脚本)  → archive.py --scrape   ← 断点可续、可 --limit 分批
+①取目录树            → archive.py --fetch-toc   (纯 requests，无需浏览器) → toc.json
+②抓正文+图+附件(脚本)  → archive.py --scrape   ← 断点可续、可 --limit 分批；toc 缺失会自动取
 ③素材优化            → gif→压缩gif+静帧, png→webp/jpeg (内置 ffmpeg)
 ④建 HTML 单页站+ZIP   → archive.py --html
 ⑤建合集 PDF          → archive.py --pdf  (需 Edge/Chrome headless + ffmpeg)
 ```
 
-`toc.json` 是骨架：排序、PDF 书签层级、HTML 目录树全部以它为准。只有第①步需要浏览器（jstree JSON 用 curl 取回空，必须浏览器同源 fetch），其余纯脚本。
+`toc.json` 是骨架：排序、PDF 书签层级、HTML 目录树全部以它为准。**全流程纯脚本**——目录树端点在站点根 `/core/data/jstree_<slug>.json`，普通 requests 直接返回 JSON（`--all` 一条命令从取树到成品）。只有出 PDF 需要本机 Edge/Chrome。
 
 ## 关键设计（都是实测踩出来的）
 
@@ -33,8 +33,12 @@
 
 | 产品 | 规模 | 状态 |
 |---|---|---|
-| **dora**（Data Agent） | 70 节点 / **51 篇文章** | ✅ 端到端跑通；HTML SPA 经浏览器实测（路由/片段注入、GIF 播放与停止、搜索跳转高亮、目录树折叠、拖拽调宽、全程 `<video>`=0） |
-| finebi / finereport / fineops / finedatalink | 数百~**上千篇** | ⚠️ **未真机验证**（见下） |
+| **dora**（Data Agent） | **~58 篇**（实取） | ✅ 端到端跑通；HTML SPA 经浏览器实测（路由/片段注入、GIF 播放与停止、搜索跳转高亮、目录树折叠、拖拽调宽、全程 `<video>`=0） |
+| finebi 7.X / 6.X | **1262 / 1370 篇** | ⚠️ 目录树已能实取；HTML 前端经 1500 篇合成 fixture 压测；**未真机端到端跑抓取+构建** |
+| finereport | **2414 篇** | ⚠️ 同上（最大） |
+| fineops / finedatalink | 211 / 974 篇 | ⚠️ 同上 |
+
+> 文章数为 `--fetch-toc` 实取（2026-06）；会随官方更新变动。
 
 `examples/dora/` 留有真实的 51 篇 `toc.json` 与两篇示范精简 toc，可几十秒复现整条链路。
 
@@ -60,7 +64,7 @@
 
 ### 2. 其它已知局限
 
-- **取目录树仍需手动浏览器一步**：jstree JSON 对非浏览器/缺 cookie 的请求返回空 body，必须在页面里同源 `fetch`（或读 ExtJS 内存模型）。无法纯脚本全自动。
+- ~~取目录树需手动浏览器一步~~ **（已解决 v2.7.0）**：真实端点在站点根 `/core/data/jstree_<slug>.json`，普通 requests 直接返回 JSON；之前"必须浏览器"是 URL 错了（多了 `/<product>/` 前缀）。现 `archive.py --fetch-toc` 全自动。
 - **`.fj_list` 附件取不到**：底部附件组件是 JS 动态加载，`curl` 抓正文时拿不到。当前只识别**正文里带文件后缀的下载链接**；若某产品附件只在 `.fj_list`、正文无下载链接，需在浏览器步骤补抓其直链。
 - **增量更新弱**：重跑会**复用** `articles.json` 里已抓的篇目——好处是续抓快，**代价是官方文章内容更新后不会自动重抓**。要更新某篇需手动删掉它在 `articles.json` 的记录（及相关 `raw/`、`opt/` 素材）再跑。
 - **搜索是 CJK 二元（bigram）倒排**：标题/正文都能搜、标题优先、速度已扛上千篇；但无拼音、无模糊/纠错，且 bigram 召回对 ≥2 字查询精准、单字查询退化为标题子串扫；结果不再带正文摘要（为省体积，只显示标题，跳转后正文内高亮）。
@@ -80,4 +84,4 @@
 
 - Python 3：`requests beautifulsoup4 markdownify pypdf`
 - 系统：`ffmpeg`/`ffprobe`（素材优化、PDF 静帧）；`Edge` 或 `Chrome`（仅 PDF 需要，HTML 不依赖浏览器）
-- 取目录树：Claude-in-Chrome / 任意浏览器自动化（仅第①步）
+- 取目录树 / 抓正文：纯 `requests`，**无需浏览器**（`--fetch-toc` 从站点根取树）

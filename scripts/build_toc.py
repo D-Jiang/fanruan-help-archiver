@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-原始 jstree JSON  ->  嵌套 toc.json（骨架：排序 / 层级 / article|category|separator）。
+原始 jstree JSON 文件  ->  嵌套 toc.json（骨架：排序 / 层级 / article|category|separator）。
 
-原始 JSON 由浏览器同源 fetch 取得（见 references/fanruan-platform.md），形如：
+正常取树直接用 `archive.py --fetch-toc`（纯 requests 从**站点根** /core/data/jstree_<slug>.json 取，
+无需浏览器；同一套转换逻辑已内置为 archive.py 的 jstree_to_toc）。本脚本是**退路/独立用**——
+手上已有一份原始 jstree JSON 文件时转换。形如：
   [{"text":"更新动态","children":[
       {"text":"更新日志索引","did":"53","href":"doc-view-53.html","leaf":true,"children":[]}, ...]}, ...]
 

@@ -40,7 +40,7 @@ description: >-
 
 这些坑都实测踩过，脚本已规避，改动时别破坏：
 
-- **目录树是 ExtJS 树，DOM 里 `href` 全是 `#`**，真实地址在数据模型里。数据源是 `/<product>/core/data/jstree_<product>.json`，但**纯 curl/requests 请求它返回空 body**（服务端对非浏览器返回空）。→ 必须用浏览器同源 `fetch` 拿（见下）。正文页 `doc-view-N.html` 是服务端渲染的，**curl 能直接抓**。
+- **目录树数据源在站点根**：`https://help.fanruan.com/core/data/jstree_<product>.json`（**不是** `/<product>/core/...`）。用对了路径，**纯 requests 直接返回完整 JSON**、无需浏览器（`archive.py --fetch-toc`）。⚠️ 过去误以为"必须浏览器/服务端挡爬虫"，其实是**URL 多了 `/<product>/` 前缀**导致空/404。正文页 `doc-view-N.html` 服务端渲染，`requests` 直接抓。
 - **正文图片是 jQuery lazyload**：`<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。读错就全抓成占位图。
 - **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里把原 GIF **压缩**后外链（降分辨率/帧率 + 调色板重编，仍是动图、非视频）、**点击播放、再点停止并从 DOM 移除释放解码内存**；PDF 里转静帧。GIF 播放时比 H.264 吃内存得多，所以靠"每次只一篇 + 点击才放 + 再点即放"三层把内存压住。
 - **SPA + 正文片段按需注入**（`index.html` 常驻外壳 + `assets/docs/doc-<did>.js` 懒加载）：点一篇才注入、切换时旧片段被替换、媒体随之卸载，浏览器每次只解析/解码当前一篇——控住本地内存最有效的一招。
@@ -50,29 +50,24 @@ description: >-
 ## 流程总览
 
 ```
-①取目录树(浏览器)→ build_toc.py → toc.json
-②抓正文+图(脚本)  → archive.py --scrape
+①取目录树        → archive.py --fetch-toc （纯 requests，无需浏览器）→ toc.json
+②抓正文+图(脚本)  → archive.py --scrape  （toc 缺失会自动先取）
 ③优化素材         → gif→压缩gif+静帧, png→webp/jpeg (archive.py 内置)
 ④建 HTML 站+ZIP   → archive.py --html （SPA 外壳 index.html + 正文片段 assets/docs/ + 搜索索引）
 ⑤建合集 PDF       → archive.py --pdf
 ```
 
-`toc.json` 是骨架：排序、PDF 书签层级、HTML 侧边栏全部以它为准。
+`toc.json` 是骨架：排序、PDF 书签层级、HTML 侧边栏全部以它为准。**全流程纯脚本，不再需要浏览器**（`archive.py --product <slug> --base-dir <workdir> --all` 一条命令从取树到成品）。
 
-### 步骤 ① 取目录树（唯一需要浏览器的一步）
+### 步骤 ① 取目录树（纯 requests，已无需浏览器）
 
-用 Claude-in-Chrome（也可借助其他浏览器自动化工具如chatgpt in chrome等） 打开 `https://help.fanruan.com/<product>/`，在页面上下文执行（同源 fetch 才能拿到，curl 拿不到）：
-
-```js
-fetch('/' + PRODUCT + '/core/data/jstree_' + PRODUCT + '.json?' + Date.now(),
-      {headers:{'X-Requested-With':'XMLHttpRequest'}}).then(r=>r.text())
+```
+python scripts/archive.py --product <slug> --base-dir <workdir> --fetch-toc
 ```
 
-把返回的原始 JSON 存成 `raw_tree.json`。若同源 fetch 也受阻，退路是读 ExtJS 内存模型：
-`Ext.ComponentMgr.all` 里找 `getRootNode()` 的组件，递归 `childNodes`，每个 `node.attributes` 有 `text/href/did`。
-节点字段：`text`、`did`(文档号)、`href`(`doc-view-<did>.html`)、`children`(嵌套即层级)、`leaf`。
+真实端点在**站点根** `https://help.fanruan.com/core/data/jstree_<slug>.json`（**不是** `/<product>/core/...`——后者返回空/404，这正是过去误以为"必须浏览器"的原因，详见 `references/fanruan-platform.md`）。该端点对普通 `requests` 直接返回完整 JSON，无需 cookie/浏览器。`--scrape` 时若 `toc.json` 不存在也会自动取。
 
-然后：`python scripts/build_toc.py raw_tree.json toc.json`
+> 极端退路（某产品端点异常时）：浏览器里读 ExtJS 内存模型（`Ext.ComponentMgr.all` 找 `getRootNode()`，递归 `childNodes`，`node.attributes` 有 `text/href/did`），存 `raw_tree.json` 后 `python scripts/build_toc.py raw_tree.json toc.json`。正常情况用不到。
 
 ### 步骤 ②–⑤ 抓取与构建（纯脚本）
 
@@ -93,7 +88,7 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 
 - `references/build-rules.md` — **权威构建规则**（HTML/PDF 全部细则、禁止项、验收标准）。改动行为前先读它。
 - `references/fanruan-platform.md` — 站点结构详解（ExtJS 树、jstree JSON、data-original、`content_1.wordcut` 正文容器、URL 规律、各产品 slug），换产品或排查抓取问题时读它。
-- `scripts/build_toc.py` — 原始 jstree JSON → 嵌套 `toc.json`（扁平/层级、article/category/separator 分类）。
+- `scripts/build_toc.py` — 原始 jstree JSON 文件 → 嵌套 `toc.json`（退路/独立用；正常直接 `archive.py --fetch-toc` 取树，同一套转换逻辑已内置）。
 - `scripts/archive.py` — 端到端构建器（抓取→素材优化→HTML 站+ZIP→合集 PDF）。
 - `examples/` — 真实样例：`dora/toc.json`（Dora 实跑的完整 51 篇目录树，可直接喂 `archive.py` 跑全量，也是"正确 toc 长什么样"的参照）、`dora/toc-demo-2.json`（两篇示范精简 toc，几十秒端到端验证整条链路）、`README.md`（Dora 参考运行的结论与复现命令）。换产品或验证链路时先看它。
 

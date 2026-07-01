@@ -44,6 +44,52 @@ def find_edge(override=None):
 
 # ---------------- toc 工具 ----------------
 
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+
+def jstree_to_toc(raw):
+    """原始 jstree JSON -> 嵌套 toc（排序/层级/article|category|separator）。与 build_toc.py 同一套转换。"""
+    roots = raw if isinstance(raw, list) else raw.get("children", [])
+    counter = [0]
+    def clean(t):
+        return re.sub(r"<[^>]+>", "", t or "").strip()
+    def ntype(href, title):
+        if href:
+            return "article"
+        if re.match(r"^[\s—\-]+", title):     # ————xxx———— 这类分隔
+            return "separator"
+        return "category"
+    def walk(nodes, level):
+        out = []
+        for n in nodes:
+            title = clean(n.get("text")); href = n.get("href") or None
+            did = str(n["did"]) if n.get("did") not in (None, "") else None
+            node = {"order": counter[0], "title": title, "level": level,
+                    "did": did, "href": href, "type": ntype(href, title)}
+            counter[0] += 1
+            kids = walk(n.get("children") or [], level + 1)
+            if kids:
+                node["children"] = kids
+            out.append(node)
+        return out
+    return walk(roots, 1)
+
+def fetch_toc(cfg):
+    """直接用 requests 取目录树 —— 真实端点在**站点根** /core/data/jstree_<product>.json
+    （不是 /<product>/core/...；后者返回空/404，这正是过去误以为"必须浏览器"的原因）。
+    该端点对普通 requests 直接返回完整 JSON，无需 cookie/浏览器。"""
+    import requests
+    url = f"https://help.fanruan.com/core/data/jstree_{cfg.product}.json"
+    r = requests.get(url, headers={"User-Agent": UA}, timeout=40)
+    body = (r.content or b"").decode("utf-8", "ignore").strip()
+    if not body or body[:1] not in "[{":
+        raise SystemExit(f"[toc] 取树失败：{url} 返回非 JSON（status={r.status_code}, len={len(body)}）。"
+                         f"确认 --product slug 是否正确（如 finebi 7.X=finebi、6.X=finebi6.X）。")
+    toc = jstree_to_toc(json.loads(body))
+    Path(cfg.toc).write_text(json.dumps(toc, ensure_ascii=False, indent=2), encoding="utf-8")
+    arts = flatten_articles(toc)
+    print(f"[toc] {url} -> {cfg.toc}（{len(arts)} 篇文章）")
+    return toc
+
 def flatten_articles(nodes, out=None):
     if out is None:
         out = []
@@ -745,6 +791,8 @@ def main():
     ap.add_argument("--limit", type=int, default=0,
                     help="本次最多新抓 N 篇（0=不限）。抓取可断点续：被超时打断后重跑同一命令会跳过已抓篇目；"
                          "用 --limit 把全量分多次、每次都落在超时窗口内")
+    ap.add_argument("--fetch-toc", action="store_true", dest="fetch_toc",
+                    help="用 requests 直接取目录树写 toc.json（端点在站点根 /core/data/jstree_<slug>.json，无需浏览器）")
     ap.add_argument("--scrape", action="store_true"); ap.add_argument("--html", action="store_true")
     ap.add_argument("--pdf", action="store_true"); ap.add_argument("--all", action="store_true")
     cfg = ap.parse_args()
@@ -756,11 +804,14 @@ def main():
     cfg.edge = find_edge(cfg.edge)
     if cfg.all:
         cfg.scrape = cfg.html = cfg.pdf = True
-    if not (cfg.scrape or cfg.html or cfg.pdf):
-        print("指定 --scrape / --html / --pdf / --all 之一"); sys.exit(1)
+    if not (cfg.fetch_toc or cfg.scrape or cfg.html or cfg.pdf):
+        print("指定 --fetch-toc / --scrape / --html / --pdf / --all 之一"); sys.exit(1)
     if (cfg.scrape or cfg.pdf) and not cfg.ffmpeg:
         print("找不到 ffmpeg，--ffmpeg 指定后重试"); sys.exit(1)
 
+    # 目录树：显式 --fetch-toc，或 scrape 时 toc.json 不存在则自动取（不再需要浏览器手动一步）
+    if cfg.fetch_toc or (cfg.scrape and not Path(cfg.toc).exists()):
+        fetch_toc(cfg)
     if cfg.scrape:
         stage_scrape(cfg)
     if cfg.html:
