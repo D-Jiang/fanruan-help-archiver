@@ -45,7 +45,7 @@
 
 ## A. 单页应用（SPA：常驻目录树 + 点节点切正文 + 搜索）
 
-**形态**：一个 `index.html` 作常驻外壳——左侧目录树 + 顶部搜索 + 右侧内容区 `#view`。每篇正文导成 `assets/docs/doc-<did>.js` 片段，**点目录树/搜索结果时才懒加载注入** `#view`；切换文章时旧片段被替换、其媒体随之卸载，所以**每次只渲染一篇的图与动图**（多文件时代的性能优势保留）。像官方文档站：树常驻、不重载，只换正文。
+**形态**：一个 `index.html` 作常驻外壳——左侧目录树 + 顶部搜索 + 右侧内容区 `#view`。正文**分片打包**成 `assets/docs/pack-<k>.js`（每 `DOCS_PER_PACK`(50) 篇一个），`__PACK__[did]` 定位；**点目录树/搜索结果才懒加载对应 pack**、注入 `#view`（顺带把该 pack 的几十篇缓存进 `__DOCS`）；切换文章时旧片段被替换、其媒体随之卸载，所以**每次只渲染一篇的图与动图**。像官方文档站：树常驻、不重载，只换正文。
 
 **目录规范（site/）**，命名一律以 `did` 为稳定键（不用标题 slug，避免重名/特殊字符）：
 
@@ -53,7 +53,7 @@
 site/
 ├─ index.html                       ← 常驻外壳：目录树 + 搜索 + 内容区(#view) + 拖拽手柄
 └─ assets/
-    ├─ docs/doc-<did>.js            ← 每篇正文片段（window.__DOCS["<did>"]=…，点击才懒加载注入）
+    ├─ docs/pack-<k>.js             ← 正文片段分片包（每 DOCS_PER_PACK 篇一个；window.__DOCS[did]=…）
     ├─ img/doc-<did>/<n>.webp       ← 静态图（WebP）
     ├─ gif/doc-<did>/<n>.gif        ← 压缩动图
     ├─ poster/doc-<did>/<n>.png     ← 动图静帧（封面）
@@ -64,7 +64,7 @@ site/
 片段注入根目录文档，故片段内**素材一律 `assets/…`、内链一律 `#doc-<id>`**（无相对前缀心智）。`index.html` 含目录树+落地清单，**KB 级、零 base64**，素材全部外链。
 
 1. **目录树（常驻 + 懒渲染，扛上千节点）**：树以**数据**形式注入 `window.__TREE__`（`category {t,c}`、`article {t,d}`、`separator {t,s:1}`），`#tree` 初始为空，由 JS 懒建——**只先建顶层 + 其直接子级**（顶层 `<details open>`），更深层在展开/深链时才按需建该路径（避免上千节点一次性进 DOM；1500 篇实测初始 DOM 仅 ~100 个 details）。`article → <a class="art" href="#doc-<did>" data-did>`；激活某篇时沿 `__TREE__` 找祖先路径，逐级 `open`+建子级并高亮。
-2. **内容切换（hash 路由）**：点篇名 → `#doc-<did>` → `hashchange` → 懒加载 `assets/docs/doc-<did>.js`（file:// 下用 `<script>`，不能 `fetch`）→ 注入 `#view`。深链 `index.html#doc-13` 直达；空 hash / 点标题回落地清单；文内 `#锚点` 不拦截，交浏览器原生滚动。
+2. **内容切换（hash 路由）+ 片段分片**：点篇名 → `#doc-<did>` → `hashchange` → 由 `__PACK__[did]` 找到 pack，懒加载 `assets/docs/pack-<k>.js`（file:// 下用 `<script>`，不能 `fetch`）→ 该 pack 的几十篇进 `__DOCS`，把点开那篇注入 `#view`。同 pack 内再点无需重载；深链 `index.html#doc-13` 直达；空 hash / 点标题回落地清单；文内 `#锚点` 交浏览器原生滚动。**分片是为上千篇降文件数**（一篇一文件 → 每 50 篇一个 pack）。
 3. **静态图**：`<img src="assets/img/doc-<did>/<n>.webp" loading="lazy" decoding="async" alt="">`（外链 + 真懒加载是消除卡顿的关键）。
 4. **动图 = 静帧封面 + 播放/停止按钮 + 压缩 GIF**（**不用 `<video>`**）：
    ```html

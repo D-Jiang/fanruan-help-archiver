@@ -1,16 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-帆软帮助平台文档离线化端到端构建器（多文件 HTML 站 + 合集 PDF）。
-
-前置：先用浏览器取目录树 -> build_toc.py 生成 toc.json（见 SKILL.md 步骤①）。
+帆软帮助平台文档离线化端到端构建器（离线 HTML 单页站 SPA + 合集 PDF）。
 
 用法：
   python archive.py --product dora --base-dir D:\\out --all
-  分步： --scrape | --html | --pdf （可组合；--all = 三者）
+  分步： --fetch-toc | --scrape | --html | --pdf （可组合；--all = scrape+html+pdf）
+  取树纯 requests、无需浏览器；--scrape 时 toc 缺失会自动取。
 
-依赖：requests beautifulsoup4 pypdf；系统装 ffmpeg/ffprobe 与 Chromium 系浏览器(Edge/Chrome)。
+依赖：requests beautifulsoup4 pypdf；系统装 ffmpeg/ffprobe（PDF 还需 Edge/Chrome）。
 规则细节见 references/build-rules.md，禁止项务必遵守（别 base64 单文件、别初始自动播放；动图压缩后点击播放）。
-HTML 为多文件：每篇独立 doc-<did>.html + index 入口 + 同窗口跳转，每页只渲染本页多媒体；含标题/正文搜索。
+HTML 为 SPA：index.html 常驻外壳（目录树懒渲染 + 倒排搜索）；正文分片打包成 assets/docs/pack-<k>.js，
+点篇载对应 pack、注入 #view，每次只渲染一篇媒体。GIF 两遍法压缩；--jobs N 可并发（成倍吃内存）。
 """
 import argparse, json, os, re, shutil, subprocess, sys, time, html as htmllib
 from pathlib import Path
@@ -586,7 +586,7 @@ HTML_JS = """
 
 # HTML 产出 = 单页应用（SPA）。目录结构：
 #   site/index.html                         ← 常驻外壳：目录树 + 搜索 + 内容区(#view) + 拖拽手柄
-#   site/assets/docs/doc-<did>.js           ← 每篇正文片段（点目录树/搜索时懒加载注入 #view）
+#   site/assets/docs/pack-<k>.js            ← 正文片段分片包（每 DOCS_PER_PACK 篇一个，__PACK__[did] 定位）
 #   site/assets/{img,gif,poster,files}/...  +  site/assets/search-index.js
 # 片段注入根目录文档，故片段内素材用 assets/、内链用 #doc-<id>（SPA 路由）。
 

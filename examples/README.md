@@ -17,7 +17,7 @@ python scripts/archive.py --product dora --base-dir <该目录> --toc examples/d
 ```
 
 产出：
-- `<目录>/site/`（SPA：`index.html` 外壳 + `assets/docs/doc-<did>.js` 正文片段 + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）+ `dora.zip`：常驻可折叠目录树（点篇名在右侧切换正文、可拖拽调宽）、搜索框、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
+- `<目录>/site/`（SPA：`index.html` 外壳 + `assets/docs/pack-<k>.js` 正文分片包 + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）+ `dora.zip`：常驻可折叠目录树（点篇名在右侧切换正文、可拖拽调宽）、搜索框、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
 - `<目录>/dist/dora_合集.pdf`：按 toc 顺序合并、带嵌套书签。
 
 ## 这两篇示范当初验证到的结论（参照）

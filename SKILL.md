@@ -11,7 +11,7 @@ description: >-
 
 把 `https://help.fanruan.com/<product>/` 整套文档抓下来，**严格按站点左侧目录树的顺序与层级**，产出两份成品：
 
-1. **离线 HTML 单页站（SPA）**：一个 `index.html` 作常驻外壳（左侧目录树 + 顶部搜索 + 右侧内容区）；每篇正文导成 `assets/docs/doc-<did>.js` 片段，**点目录树/搜索结果才懒加载注入**右侧（每次只渲染一篇媒体）。目录树**常驻、可展开折叠、多级嵌套**（像官方站），**右缘可拖拽调宽**并记忆；搜索标题与正文（标题优先）；内链走 `#doc-<id>`；GIF 动图**点击播放、再次点击停止并释放内存**。素材统一在 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`。
+1. **离线 HTML 单页站（SPA）**：一个 `index.html` 作常驻外壳（左侧目录树 + 顶部搜索 + 右侧内容区）；正文**分片打包**成 `assets/docs/pack-<k>.js`（每 50 篇一个，降文件数），**点目录树/搜索结果才懒加载对应 pack 注入**右侧（每次只渲染一篇媒体）。目录树**常驻、可展开折叠、多级嵌套**（像官方站），**右缘可拖拽调宽**并记忆；搜索标题与正文（标题优先）；内链走 `#doc-<id>`；GIF 动图**点击播放、再次点击停止并释放内存**。素材统一在 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`。
 2. **合集 PDF**，按目录树顺序合并、带**嵌套书签大纲**；动图用静帧 + 「动图·静帧」标注。
 
 这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/finebi6.X/fineops/finereport…），只需换 `<product>` slug。
@@ -65,7 +65,7 @@ python scripts/archive.py --product <slug> --base-dir <workdir> \
 - **目录树 JSON** 在站点根：`https://help.fanruan.com/core/data/jstree_<product>.json`，不是 `/<product>/core/...`。正确 URL 可用 `requests` 直接取到完整 JSON，无需浏览器。正文页 `doc-view-N.html` 也是服务端渲染，`requests` 可直接抓。
 - **正文图片是 jQuery lazyload**：`<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。读错就全抓成占位图。
 - **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里把原 GIF **压缩**后外链（降分辨率/帧率 + 调色板重编，仍是动图、非视频）、**点击播放、再点停止并从 DOM 移除释放解码内存**；PDF 里转静帧。GIF 播放时比 H.264 吃内存得多，所以靠"每次只一篇 + 点击才放 + 再点即放"三层把内存压住。
-- **SPA + 正文片段按需注入**（`index.html` 常驻外壳 + `assets/docs/doc-<did>.js` 懒加载）：点一篇才注入、切换时旧片段被替换、媒体随之卸载，浏览器每次只解析/解码当前一篇——控住本地内存最有效的一招。
+- **SPA + 正文片段分片按需注入**（`index.html` 常驻外壳 + `assets/docs/pack-<k>.js` 懒加载）：点一篇才载其 pack 注入、切换时旧片段被替换、媒体随之卸载，浏览器每次只解析/解码当前一篇——控住本地内存最有效的一招。
 - **搜索索引用 `<script>` 注入、不用 `fetch`**：本地 `file://` 下 `fetch` 同源策略会拦截读取兄弟文件，`<script src>` 不受限；索引在首次聚焦搜索框时才懒加载。
 - **绝不**把素材 base64 内嵌成单文件（51MB 单文件会卡死弱机），**绝不**让页面初始自动播放任何动图/视频（点击才放、再点释放），整套**不再使用 `<video>` 元素**。详见 `references/build-rules.md`。
 
