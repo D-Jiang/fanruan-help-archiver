@@ -23,6 +23,8 @@
 - 只要 PDF → `--scrape --pdf`
 - 两样都要 → `--all`
 
+同时**问我动图（GIF）压缩档**（成品体积主要被 GIF 撑大）：默认 `fps10/宽1000/128色`（约原始一半、基本无损）；要更小就加 `--gif-fps 8 --gif-width 800 --gif-colors 64`（约 1/5，画质降）；装了 gifsicle 还能构建后 `gifsicle -O3 --lossy` 再压。默认不用加参数。
+
 **执行流程**：
 1. **取目录树（纯脚本，不用浏览器）**：
    `python <工具路径>/fanruan-help-archiver/scripts/archive.py --product <product> --base-dir <workdir> --fetch-toc`
