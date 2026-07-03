@@ -2,7 +2,7 @@
 name: fanruan-help-archiver
 description: >-
   抓取帆软帮助平台(help.fanruan.com)某个产品的整套文档,产出"带常驻可折叠目录树、可搜索、动图可点击播放的离线 HTML 单页站(SPA,点目录树即在右侧切换正文)"和"带书签大纲的合集 PDF"。
-  适用于 dora / finebi / fineops / finereport / finedatalink 等所有 help.fanruan.com/<product>/ 下的产品——它们共用同一套
+  适用于 dora / finebi7.x / finebi6.x / fineops / finereport / finedatalink 等所有 help.fanruan.com/<product>/ 下的产品——它们共用同一套
   ExtJS 目录树 + doc-view 页面结构。只要用户提到要"把帆软文档/help.fanruan.com 的文档下载、离线化、导出成 HTML 或 PDF、
   做成离线手册、抓取整套帮助文档、合成一个 PDF/HTML",就使用本 skill,即使没明确说"skill"或具体产品名。也适用于在这些站点
   之上更新/重建已有的离线文档包。
@@ -15,11 +15,11 @@ description: >-
 1. **离线 HTML 单页站（SPA）**：一个 `index.html` 作常驻外壳（左侧目录树 + 顶部搜索 + 右侧内容区）；每篇正文导成 `assets/docs/doc-<did>.js` 片段，**点目录树/搜索结果才懒加载注入**右侧（每次只渲染一篇媒体）。目录树**常驻、可展开折叠、多级嵌套**（像官方站），**右缘可拖拽调宽**并记忆；搜索标题与正文（标题优先）；内链走 `#doc-<id>`；GIF 动图**点击播放、再次点击停止并释放内存**。素材统一在 `assets/{img,gif,poster,files}/doc-<did>/` + `assets/search-index.js`。
 2. **合集 PDF**，按目录树顺序合并、带**嵌套书签大纲**；动图用静帧 + 「动图·静帧」标注。
 
-这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/fineops/finereport…），只需换 `<product>` slug。
+这套结构对 help.fanruan.com 下**所有产品通用**（dora/finebi/finebi6.X/fineops/finereport…），只需换 `<product>` slug。
 
 ## 开始前：先跟用户说清，并让用户选要哪种产出
 
-动手前先用一两句话告诉用户你要做什么、大概怎么走，并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。可以这样说：
+动手前先用一两句话告诉用户你要做什么、大概怎么走，要先让用户选择下载哪个产品的离线文档包（dora / finebi7.x / finebi6.x / fineops / finereport / finedatalink），并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。可以这样说：
 
 > 我会先抓取该产品的目录树和全部文章（含图片、动图、示例数据文件），再按你选的产出：
 > - **HTML 离线站（SPA）**：常驻可折叠目录树（点篇名即在右侧切换正文、宽度可拖拽）、可搜索标题与正文、动图点击播放/再点停止、小示例数据可本地下载（大附件 >2MB 留官方直链，免得包太大），打包成一个 zip 方便传输；
@@ -51,7 +51,7 @@ description: >-
 
 这些坑都实测踩过，脚本已规避，改动时别破坏：
 
-- **目录树数据源在站点根**：`https://help.fanruan.com/core/data/jstree_<product>.json`（**不是** `/<product>/core/...`）。用对了路径，**纯 requests 直接返回完整 JSON**、无需浏览器（`archive.py --fetch-toc`）。⚠️ 过去误以为"必须浏览器/服务端挡爬虫"，其实是**URL 多了 `/<product>/` 前缀**导致空/404。正文页 `doc-view-N.html` 服务端渲染，`requests` 直接抓。
+- **目录树 JSON** 在站点根：`https://help.fanruan.com/core/data/jstree_<product>.json`，不是 `/<product>/core/...`。正确 URL 可用 `requests` 直接取到完整 JSON，无需浏览器。正文页 `doc-view-N.html` 也是服务端渲染，`requests` 可直接抓。
 - **正文图片是 jQuery lazyload**：`<img>` 的 `src` 是占位图 `/core/style/lod.png`，**真实地址在 `data-original`**。读错就全抓成占位图。
 - **GIF 体积巨大**（单篇可十几 MB，单个可达 20MB+）。→ HTML 里把原 GIF **压缩**后外链（降分辨率/帧率 + 调色板重编，仍是动图、非视频）、**点击播放、再点停止并从 DOM 移除释放解码内存**；PDF 里转静帧。GIF 播放时比 H.264 吃内存得多，所以靠"每次只一篇 + 点击才放 + 再点即放"三层把内存压住。
 - **SPA + 正文片段按需注入**（`index.html` 常驻外壳 + `assets/docs/doc-<did>.js` 懒加载）：点一篇才注入、切换时旧片段被替换、媒体随之卸载，浏览器每次只解析/解码当前一篇——控住本地内存最有效的一招。
@@ -76,7 +76,7 @@ description: >-
 python scripts/archive.py --product <slug> --base-dir <workdir> --fetch-toc
 ```
 
-真实端点在**站点根** `https://help.fanruan.com/core/data/jstree_<slug>.json`（**不是** `/<product>/core/...`——后者返回空/404，这正是过去误以为"必须浏览器"的原因，详见 `references/fanruan-platform.md`）。该端点对普通 `requests` 直接返回完整 JSON，无需 cookie/浏览器。`--scrape` 时若 `toc.json` 不存在也会自动取。
+**站点根** `https://help.fanruan.com/core/data/jstree_<slug>.json`（**不是** `/<product>/core/...`——后者返回空/404，这正是过去误以为"必须浏览器"的原因，详见 `references/fanruan-platform.md`）。该端点对普通 `requests` 直接返回完整 JSON，无需 cookie/浏览器。`--scrape` 时若 `toc.json` 不存在也会自动取。
 
 > 极端退路（某产品端点异常时）：浏览器里读 ExtJS 内存模型（`Ext.ComponentMgr.all` 找 `getRootNode()`，递归 `childNodes`，`node.attributes` 有 `text/href/did`），存 `raw_tree.json` 后 `python scripts/build_toc.py raw_tree.json toc.json`。正常情况用不到。
 
