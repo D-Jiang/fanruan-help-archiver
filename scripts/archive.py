@@ -45,6 +45,7 @@ def find_edge(override=None):
 # ---------------- toc 工具 ----------------
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+DOCS_PER_PACK = 50      # 正文片段分片打包：每个 pack 合并多少篇（减少文件数；点一篇载整个 pack）
 
 def jstree_to_toc(raw):
     """原始 jstree JSON -> 嵌套 toc（排序/层级/article|category|separator）。与 build_toc.py 同一套转换。"""
@@ -305,12 +306,15 @@ def scrape_article(cfg, sess, site, did, title):
 
 def stage_scrape(cfg):
     """断点续抓：每抓完一篇就原子写回 articles.json；重跑时已在 articles.json 里的篇目直接跳过
-    （不再重新请求/解析），只接着抓没抓的。配合 --limit N 可把全量分成多次、每次都在超时窗口内完成。"""
-    import requests
+    （不再重新请求/解析），只接着抓没抓的。配合 --limit N 分批、每次都在超时窗口内完成。
+    --jobs N（>1）并发抓取+编码：请求全局按 --delay 节流（礼貌），落盘/共享态加锁；
+    并发会成倍吃内存（每 worker 可能跑一遍 GIF 两遍压 ~100MB），内存受限就用 1~2。"""
+    import requests, threading
+    from concurrent.futures import ThreadPoolExecutor
     toc = json.loads(Path(cfg.toc).read_text(encoding="utf-8"))
     articles = flatten_articles(toc)
     sess = requests.Session()
-    sess.headers.update({"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/125.0 Safari/537.36"})
+    sess.headers.update({"User-Agent": UA})
     site = f"https://help.fanruan.com/{cfg.product}/"
 
     art_path = cfg.base / "articles.json"
@@ -322,33 +326,54 @@ def stage_scrape(cfg):
         except Exception:
             done = {}
     limit = int(getattr(cfg, "limit", 0) or 0)  # 本次最多新抓多少篇（0=不限）
-    print(f"[scrape] 共 {len(articles)} 篇；已有 {len(done)} 篇可复用"
-          + (f"，本次至多新抓 {limit} 篇" if limit else "") + "（断点续抓）", flush=True)
+    jobs = max(1, int(getattr(cfg, "jobs", 1) or 1))
 
-    records, failures = [], []
-    new_n = skip_n = capped = 0
-    for i, (did, title) in enumerate(articles, 1):
-        did = str(did)
-        if did in done:                          # 已抓过 -> 直接复用，不再请求
-            records.append(done[did]); skip_n += 1
-            continue
-        if limit and new_n >= limit:             # 本次配额用完，留给下次重跑
-            capped += 1
-            continue
+    todo = [(str(d), t) for d, t in articles if str(d) not in done]   # 未抓的，按 toc 顺序
+    capped = 0
+    if limit and len(todo) > limit:
+        capped = len(todo) - limit
+        todo = todo[:limit]
+    print(f"[scrape] 共 {len(articles)} 篇；已有 {len(done)} 篇可复用；本次抓 {len(todo)} 篇"
+          + (f"（并发 {jobs}）" if jobs > 1 else "") + "（断点续抓）", flush=True)
+
+    results = dict(done)                         # did -> record（含已 done；最终按 toc 顺序输出）
+    failures = []
+    new_n = [0]
+    lock = threading.Lock()
+    tlock = threading.Lock(); next_t = [0.0]     # 全局请求节流：任意两次开抓至少隔 --delay
+    def throttle():
+        if cfg.delay <= 0:
+            return
+        with tlock:
+            w = next_t[0] - time.time()
+            if w > 0:
+                time.sleep(w)
+            next_t[0] = time.time() + cfg.delay
+    def ordered():
+        return [results[str(d)] for d, _ in articles if str(d) in results]
+    def handle(did, title):
+        throttle()
         rec, fails = scrape_article(cfg, sess, site, did, title)
-        failures.extend(fails)
-        if rec is None:
-            print(f"  [{i}/{len(articles)}] doc-{did} 跳过（{(fails[0].get('error') if fails else 'err')}）", flush=True)
-            continue
-        records.append(rec); done[did] = rec; new_n += 1
-        write_json_atomic(art_path, records)     # 每篇即落盘 -> 被超时打断也不丢已抓的
-        print(f"  [{i}/{len(articles)}] doc-{did} {rec['title']} ✓（已落盘）", flush=True)
-        time.sleep(cfg.delay)
+        with lock:
+            failures.extend(fails)
+            if rec is None:
+                print(f"  doc-{did} 跳过（{(fails[0].get('error') if fails else 'err')}）", flush=True)
+            else:
+                results[str(did)] = rec; new_n[0] += 1
+                write_json_atomic(art_path, ordered())    # 每篇即落盘（加锁，续跑/并发安全）
+                print(f"  [{new_n[0]}] doc-{did} {rec['title']} ✓（已落盘）", flush=True)
 
-    write_json_atomic(art_path, records)
+    if jobs == 1:
+        for did, title in todo:
+            handle(did, title)
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as ex:
+            list(ex.map(lambda a: handle(*a), todo))
+
+    write_json_atomic(art_path, ordered())
     write_json_atomic(cfg.base / "failures.json", failures)
-    left = len(articles) - len(records)
-    msg = f"[scrape] 本次新抓 {new_n}、复用 {skip_n}；累计 {len(records)}/{len(articles)} 篇，失败 {len(failures)}"
+    total = len(ordered()); left = len(articles) - total
+    msg = f"[scrape] 本次新抓 {new_n[0]}、复用 {len(done)}；累计 {total}/{len(articles)} 篇，失败 {len(failures)}"
     if left > 0:
         why = "受 --limit 限制" if capped and not failures else "未抓完（超时/失败）"
         msg += f"；还有 {left} 篇{why} —— 再次运行同一命令会自动跳过已抓篇目接着抓"
@@ -478,9 +503,19 @@ HTML_JS = """
     var a=reveal(did); if(a){ a.classList.add('active'); a.scrollIntoView({block:'nearest'}); } }
 
   // ---- 正文片段懒加载（file:// 下用 <script> 而非 fetch）：点一篇才加载，只渲染本篇媒体 ----
-  function ensureDoc(did, cb){ if(DOCS[did]!=null){ cb(DOCS[did]); return; }
-    var s=document.createElement('script'); s.src='assets/docs/doc-'+did+'.js';
-    s.onload=function(){ cb(DOCS[did]); }; s.onerror=function(){ cb(null); }; document.head.appendChild(s); }
+  var PACK=window.__PACK__||{}, packState={};    // pk -> 'loaded' | [deliver…]（加载中，排队）
+  function ensureDoc(did, cb){
+    if(DOCS[did]!=null){ cb(DOCS[did]); return; }
+    var pk=PACK[did]; if(pk==null){ cb(null); return; }
+    var deliver=function(){ cb(DOCS[did]!=null?DOCS[did]:null); };   // 闭包捕获各自的 did
+    var st=packState[pk];
+    if(st==='loaded'){ deliver(); return; }
+    if(st){ st.push(deliver); return; }            // 同一 pack 正在载 -> 排队，只载一次
+    packState[pk]=[deliver];
+    var s=document.createElement('script'); s.src='assets/docs/pack-'+pk+'.js';
+    s.onload=function(){ var q=packState[pk]; packState[pk]='loaded'; q.forEach(function(f){f();}); };
+    s.onerror=function(){ var q=packState[pk]; packState[pk]=null; q.forEach(function(f){f();}); };
+    document.head.appendChild(s); }
   function highlight(root, raw){ var ql=raw.toLowerCase(), first=null, w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,null), ns=[];
     while(w.nextNode()){ var n=w.currentNode, pn=n.parentNode&&n.parentNode.nodeName;
       if(pn!=='SCRIPT'&&pn!=='STYLE'&&pn!=='MARK'&&n.nodeValue.toLowerCase().indexOf(ql)>=0) ns.push(n); }
@@ -489,7 +524,7 @@ HTML_JS = """
       fr.appendChild(document.createTextNode(t.slice(last))); n.parentNode.replaceChild(fr,n); });
     if(first) first.scrollIntoView({block:'center'}); }
   function showDoc(did, q){ ensureDoc(did, function(html){
-      view.innerHTML = html || '<p class="err">未能加载该文章片段（assets/docs/doc-'+did+'.js）。</p>';
+      view.innerHTML = html || '<p class="err">未能加载该文章片段（doc-'+did+'）。</p>';
       window.scrollTo(0,0); setActive(did);
       var h1=view.querySelector('h1'); document.title=(h1?h1.textContent+' · ':'')+BASE_TITLE;
       if(q) highlight(view, q); }); }
@@ -607,8 +642,9 @@ def rewrite_links(soup, product, did_set):
         if m and m.group(1) in did_set:
             a["href"] = "#doc-" + m.group(1)
 
-def page_shell(cfg, tree_json, view_html):
-    # 目录树以数据形式注入 window.__TREE__，由 HTML_JS 懒渲染（#tree 初始为空）
+def page_shell(cfg, tree_json, pack_json, view_html):
+    # 目录树以数据形式注入 window.__TREE__，由 HTML_JS 懒渲染（#tree 初始为空）；
+    # __PACK__[did]=pack 号，供 ensureDoc 点篇时找对应 pack-<k>.js。
     return ("<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
             f"<title>{htmllib.escape(cfg.product)} 帮助文档</title><style>{HTML_CSS}</style></head><body>"
@@ -620,7 +656,8 @@ def page_shell(cfg, tree_json, view_html):
             "<div id=\"drag\" title=\"拖动调整目录树宽度（双击复位）\"></div>"
             f"<main id=\"view\">{view_html}</main>"
             # 内联脚本里 </（如标题含 </script>）会提前闭合 <script>，转义成 <\\/ 防注入/破页
-            f"<script>window.__TREE__={tree_json.replace('</', '<\\/')};</script>{HTML_JS}</body></html>")
+            f"<script>window.__TREE__={tree_json.replace('</', '<\\/')};"
+            f"window.__PACK__={pack_json.replace('</', '<\\/')};</script>{HTML_JS}</body></html>")
 
 
 def article_main(cfg, rec, did_set):
@@ -688,35 +725,41 @@ def stage_html(cfg):
     if (cfg.base / "files").exists():                 # 附件/示例数据，随站点带走
         shutil.copytree(cfg.base / "files", site / "assets" / "files", dirs_exist_ok=True)
 
-    # SPA：index.html 是常驻外壳；每篇正文导成 assets/docs/doc-<did>.js（片段），
-    # 点目录树/搜索结果才懒加载注入 #view → 浏览器每次只渲染一篇的媒体。
+    # SPA：index.html 是常驻外壳；正文片段**分片打包**——不再一篇一文件（上千个 doc-*.js），
+    # 按 toc 顺序每 DOCS_PER_PACK 篇合并成一个 pack-<k>.js。__PACK__[did]=k 告诉前端某篇在哪个 pack；
+    # 点篇时只载该 pack（含相邻几十篇、缓存进 __DOCS），仍只把点开那篇渲染进 #view。
     present = {r["did"] for r in records}
-    sizes, entries = [], []
-    for rec in records:
+    entries, pack_map, packs = [], {}, {}
+    for i, rec in enumerate(records):
         did = str(rec["did"])
         frag, body_text = article_main(cfg, rec, did_set)   # 一次解析，正文纯文本一并取
-        js = ("window.__DOCS=window.__DOCS||{};window.__DOCS["
-              + json.dumps(did) + "]=" + json.dumps(frag, ensure_ascii=False) + ";")
-        fp = site / "assets" / "docs" / f"doc-{did}.js"
-        fp.write_text(js, encoding="utf-8")
-        sizes.append(fp.stat().st_size)
+        pk = i // DOCS_PER_PACK
+        pack_map[did] = pk
+        packs.setdefault(pk, []).append("window.__DOCS[" + json.dumps(did) + "]="
+                                        + json.dumps(frag, ensure_ascii=False) + ";")
         entries.append((did, rec["title"], body_text))
+    psizes = []
+    for pk, snips in packs.items():
+        fp = site / "assets" / "docs" / f"pack-{pk}.js"
+        fp.write_text("window.__DOCS=window.__DOCS||{};" + "".join(snips), encoding="utf-8")
+        psizes.append(fp.stat().st_size)
 
     tree_json = json.dumps(build_tree_data(toc), ensure_ascii=False, separators=(",", ":"))
+    pack_json = json.dumps(pack_map, ensure_ascii=False, separators=(",", ":"))
     (site / "index.html").write_text(
-        page_shell(cfg, tree_json, build_landing(cfg, toc, present)), encoding="utf-8")
+        page_shell(cfg, tree_json, pack_json, build_landing(cfg, toc, present)), encoding="utf-8")
     (site / "assets" / "search-index.js").write_text(build_search_index(entries), encoding="utf-8")  # 倒排索引
 
     zip_path = shutil.make_archive(str(cfg.base / cfg.product), "zip", str(site))
     idx_kb = (site / "index.html").stat().st_size / 1024
-    avg_kb = (sum(sizes) / len(sizes) / 1024) if sizes else 0
+    avg_kb = (sum(psizes) / len(psizes) / 1024) if psizes else 0
     sidx_kb = (site / "assets" / "search-index.js").stat().st_size / 1024
-    print(f"[html] SPA：index 外壳 {idx_kb:.0f}KB（含目录树数据，懒渲染）+ {len(records)} 篇片段(assets/docs/，均 {avg_kb:.1f}KB)"
-          f" + 倒排搜索索引 {sidx_kb:.0f}KB -> {site}")
+    print(f"[html] SPA：index 外壳 {idx_kb:.0f}KB（含目录树+分片映射）+ {len(records)} 篇 → {len(packs)} 个 pack"
+          f"(assets/docs/，均 {avg_kb:.0f}KB) + 倒排搜索索引 {sidx_kb:.0f}KB -> {site}")
     print(f"[html] 打包 -> {zip_path}")
-    big = [records[i]["did"] for i, s in enumerate(sizes) if s > 8 * 1048576]
+    big = [pk for pk, s in zip(packs, psizes) if s > 8 * 1048576]
     if big:
-        print(f"  ⚠ 这些片段 >8MB，检查是否误内嵌了 base64（应外链）: {big}")
+        print(f"  ⚠ 这些 pack >8MB，检查是否误内嵌了 base64（应外链）: {big}")
 
 # ---------------- 阶段 3：合集 PDF ----------------
 
@@ -790,6 +833,12 @@ def stage_pdf(cfg):
             print(f"  [{idx}/{len(records)}] doc-{did} -> pdf")
         else:
             print(f"  [{idx}] doc-{did} PDF 渲染失败")
+        # 清理该篇临时物（Edge 用户目录 + 临时 HTML）——上千篇会堆上千个 udd-* 目录；保留 doc-<did>.pdf 供续跑
+        shutil.rmtree(build / ("udd-" + did), ignore_errors=True)
+        try:
+            htmlf.unlink()
+        except FileNotFoundError:
+            pass
 
     # 合并 + 嵌套书签
     writer = PdfWriter(); start = {}; cur = 0
@@ -838,7 +887,8 @@ def main():
     ap.add_argument("--toc", default=None, help="toc.json 路径（默认 <base>/toc.json）")
     ap.add_argument("--ffmpeg", default=None); ap.add_argument("--ffprobe", default=None)
     ap.add_argument("--edge", default=None, help="Edge/Chrome 可执行路径")
-    ap.add_argument("--delay", type=float, default=0.4, help="每篇抓取间隔秒")
+    ap.add_argument("--delay", type=float, default=0.4, help="每篇抓取间隔秒（并发时为全局节流间隔）")
+    ap.add_argument("--jobs", type=int, default=1, help="抓取+编码并发数（默认 1 串行；>1 提速但成倍吃内存，内存受限用 1~2）")
     ap.add_argument("--limit", type=int, default=0,
                     help="本次最多新抓 N 篇（0=不限）。抓取可断点续：被超时打断后重跑同一命令会跳过已抓篇目；"
                          "用 --limit 把全量分多次、每次都落在超时窗口内")

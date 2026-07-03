@@ -4,6 +4,13 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.8.0] - 2026-07-03
+### Added
+- **`--jobs N`**：并发抓取 + ffmpeg 编码（线程池）。请求按 `--delay` 全局节流（礼貌）、`articles.json` 落盘/共享态加锁，**保持断点续 + `--limit`、输出仍按 toc 顺序**。默认 1（不变/安全）；并发**成倍吃内存**，内存受限用 1~2
+### Changed
+- **正文片段分片打包**：不再一篇一 `doc-<did>.js`（上千文件）——按 toc 每 `DOCS_PER_PACK`(50) 篇合并成 `pack-<k>.js`，`__PACK__[did]` 定位；点篇载对应 pack（顺带缓存相邻几十篇）、仍只渲染点开那篇。上千文件 → 几十个
+- **PDF 清临时物**：每篇跑完即删其 `udd-<did>` Edge 用户目录 + 临时 HTML（上千篇不再堆上千个临时目录）；保留 `doc-<did>.pdf` 供续跑
+
 ## [2.7.4] - 2026-07-03
 ### Changed
 - GIF 压缩改**两遍 ffmpeg**（palettegen 出小调色板 → paletteuse 逐帧流式套用），取代单次 `split[s0][s1]`。单次 split 把每帧缓冲两遍、大 GIF 峰值内存翻倍；实测 939KB/187帧：**387MB → 97MB**（产物同 447KB），内存受限 agent（如 1.5GB）不再 OOM。`compress_gif` 幂等、自动清理临时调色板
@@ -86,6 +93,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.8.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.4...v2.8.0
 [2.7.4]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.3...v2.7.4
 [2.7.3]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.2...v2.7.3
 [2.7.2]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.1...v2.7.2
