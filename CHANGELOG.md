@@ -4,6 +4,12 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.7.1] - 2026-06-30
+### Changed
+- GIF 压缩默认更狠：`fps 12→10`、限宽 `1100→1000`、**调色板 256→128 色**——实测约为原始一半（旧默认仅 ~73%）
+### Added
+- `--gif-fps` / `--gif-width` / `--gif-colors`：按需调更小（如 fps8/800/64 可到 ~1/5，画质会降）
+
 ## [2.7.0] - 2026-06-30
 ### Added
 - `archive.py --fetch-toc`：纯 `requests` 直接取目录树写 `toc.json`（`--scrape` 时 toc 缺失会自动取）——**取消浏览器步骤，全流程纯脚本**
@@ -66,6 +72,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.7.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.0...v2.6.1
 [2.6.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.5.1...v2.6.0

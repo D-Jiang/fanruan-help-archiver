@@ -28,7 +28,7 @@
 
 对每张原图生成外部变体
 
-- GIF → **压缩 GIF**（HTML 用，仍是动图、非视频）：`-vf "fps=12,scale='min(1100,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5" -loop 0`（降帧率/限宽 + 调色板重编，常减 50–80% 体积）
+- GIF → **压缩 GIF**（HTML 用，仍是动图、非视频）：`-vf "fps=10,scale='min(1000,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5" -loop 0`（默认 fps10/宽1000/**128 色**约为原始一半；`--gif-fps`/`--gif-width`/`--gif-colors` 可调更狠，如 fps8/800/64 可到 ~1/5，但画质明显下降。更极致可外挂 gifsicle `--lossy`，见 ROADMAP）
 - GIF → **静帧 PNG**：`-vf thumbnail -frames:v 1`（自动挑代表帧；HTML 当封面 poster + PDF 当静帧）
 - 静态图 → **WebP**（HTML，限宽 1100 q72）/ **JPEG**（PDF，限宽 1600 q82）；不放大、保宽高比
 

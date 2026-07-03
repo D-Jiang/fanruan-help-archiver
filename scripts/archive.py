@@ -216,11 +216,14 @@ def scrape_article(cfg, sess, site, did, title):
             optgif = cfg.opt / "gif" / f"doc-{did}" / f"{stem}.gif"
             poster = cfg.opt / "poster" / f"doc-{did}" / f"{stem}.png"
             try:
-                # 压缩原始 GIF（降分辨率/帧率 + 调色板重编），仍是动图、非视频；HTML 点击播放用
+                # 压缩原始 GIF（降帧率/分辨率 + 限色调色板重编），仍是动图、非视频；HTML 点击播放用。
+                # 默认 fps10/宽1000/128色 约为原始一半；可用 --gif-fps/--gif-width/--gif-colors 调更狠。
+                fps = getattr(cfg, "gif_fps", 10); gw = getattr(cfg, "gif_width", 1000)
+                gc = getattr(cfg, "gif_colors", 128)
                 run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf",
-                           "fps=12,scale='min(1100,iw)':-1:flags=lanczos,"
-                           "split[s0][s1];[s0]palettegen=stats_mode=diff[p];"
-                           "[s1][p]paletteuse=dither=bayer:bayer_scale=5",
+                           f"fps={fps},scale='min({gw},iw)':-1:flags=lanczos,"
+                           f"split[s0][s1];[s0]palettegen=max_colors={gc}:stats_mode=diff[p];"
+                           f"[s1][p]paletteuse=dither=bayer:bayer_scale=5",
                            "-loop", "0", str(optgif)], optgif)
                 # 静帧：PDF 用静帧 + HTML 点击前的封面
                 run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "thumbnail",
@@ -791,6 +794,9 @@ def main():
     ap.add_argument("--limit", type=int, default=0,
                     help="本次最多新抓 N 篇（0=不限）。抓取可断点续：被超时打断后重跑同一命令会跳过已抓篇目；"
                          "用 --limit 把全量分多次、每次都落在超时窗口内")
+    ap.add_argument("--gif-fps", type=int, default=10, dest="gif_fps", help="GIF 压缩帧率（默认 10，越小越小）")
+    ap.add_argument("--gif-width", type=int, default=1000, dest="gif_width", help="GIF 限宽像素（默认 1000）")
+    ap.add_argument("--gif-colors", type=int, default=128, dest="gif_colors", help="GIF 调色板色数（默认 128，可 96/64 更小）")
     ap.add_argument("--fetch-toc", action="store_true", dest="fetch_toc",
                     help="用 requests 直接取目录树写 toc.json（端点在站点根 /core/data/jstree_<slug>.json，无需浏览器）")
     ap.add_argument("--scrape", action="store_true"); ap.add_argument("--html", action="store_true")
