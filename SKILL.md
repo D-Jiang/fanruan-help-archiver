@@ -38,11 +38,11 @@ description: >-
 
 （已经抓过一次后想补另一种，直接 `--html` 或 `--pdf` 即可，不用重抓。PDF 还需 ffmpeg + Edge/Chrome；只要 HTML 时不依赖浏览器。）
 
- 动图会压缩后放进离线包。默认档约为原始一半、画质基本无损；想让包更小可以更狠一点（画质会降）。用默认还是更小？
+动图会压缩后放进离线包。默认档约为原始一半、画质基本无损；想让包更小可以更狠一点（画质会降）。用默认还是更小？
 
- - **默认（推荐）**：`fps10 / 宽1000 / 128 色` ≈ 原始一半。
- - **更小**：加 `--gif-fps 8 --gif-width 800 --gif-colors 64`，约到原始 1/5，画质明显下降。
- - **极致**：系统若装了 `gifsicle`，可在构建后对 `assets/gif/**.gif` 再跑 `gifsicle -O3 --lossy=80 --colors 128 -b`（有损，常再省 30–60%）。
+- **默认（推荐）**：`fps10 / 宽1000 / 128 色` ≈ 原始一半。
+- **更小**：加 `--gif-fps 8 --gif-width 800 --gif-colors 64`，约到原始 1/5，画质明显下降。
+- **极致**：系统若装了 `gifsicle`，可在构建后对 `assets/gif/**.gif` 再跑 `gifsicle -O3 --lossy=80 --colors 128 -b`（有损，常再省 30–60%）。
 
 默认不用加参数；用户要更小就把对应 `--gif-*` 加到 `--scrape` 命令上（压缩发生在抓取阶段）。
 
@@ -54,6 +54,7 @@ description: >-
 python scripts/archive.py --product <slug> --base-dir <workdir> \
     --recompress-gif --gif-fps 8 --gif-width 800 --gif-colors 64 --html
 ```
+
 
 > 前提：`raw/` 原图还在（抓取时保留、`.gitignore` 不删）。若只留了成品、`raw/` 已删，则只能重新 `--scrape`。PDF 用静帧、与 GIF 压缩比率无关，无需重建。
 
@@ -80,7 +81,7 @@ python scripts/archive.py --product <slug> --base-dir <workdir> \
 
 `toc.json` 是骨架：排序、PDF 书签层级、HTML 侧边栏全部以它为准。**全流程纯脚本，不再需要浏览器**（`archive.py --product <slug> --base-dir <workdir> --all` 一条命令从取树到成品）。
 
-### 步骤 ① 取目录树（纯 requests，已无需浏览器）
+### 步骤 ① 取目录树（纯 requests）
 
 ```
 python scripts/archive.py --product <slug> --base-dir <workdir> --fetch-toc
