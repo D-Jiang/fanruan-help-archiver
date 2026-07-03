@@ -4,6 +4,14 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.7.3] - 2026-06-30
+### Added
+- `--recompress-gif`：已抓过后想换 GIF 压缩比率时，从 `raw/` 原图按新 `--gif-*` 重压 `opt/gif/`（不重抓），再 `--html` 重建。抽出共用的 `gif_filter()`
+
+## [2.7.2] - 2026-06-30
+### Changed
+- 手动修订（SKILL.md）：产品 slug 选择（dora/finebi7.x/finebi6.x/…）+ 精简"取目录树"说明；删除冗余 `prompt.md`
+
 ## [2.7.1] - 2026-06-30
 ### Changed
 - GIF 压缩默认更狠：`fps 12→10`、限宽 `1100→1000`、**调色板 256→128 色**——实测约为原始一半（旧默认仅 ~73%）
@@ -72,6 +80,8 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.7.3]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.2...v2.7.3
+[2.7.2]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.1...v2.7.2
 [2.7.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.0...v2.7.1
 [2.7.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.1...v2.7.0
 [2.6.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.6.0...v2.6.1

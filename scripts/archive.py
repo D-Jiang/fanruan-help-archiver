@@ -122,6 +122,14 @@ def run_media(cmd, out_path, timeout=180):
     if r.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
         raise RuntimeError((r.stderr or r.stdout or b"")[:600].decode("utf-8", "ignore"))
 
+def gif_filter(cfg):
+    """GIF 压缩 ffmpeg -vf（降帧率/限宽 + 限色调色板重编）。抓取与重压共用同一套。"""
+    fps = getattr(cfg, "gif_fps", 10); gw = getattr(cfg, "gif_width", 1000)
+    gc = getattr(cfg, "gif_colors", 128)
+    return (f"fps={fps},scale='min({gw},iw)':-1:flags=lanczos,"
+            f"split[s0][s1];[s0]palettegen=max_colors={gc}:stats_mode=diff[p];"
+            f"[s1][p]paletteuse=dither=bayer:bayer_scale=5")
+
 def image_dims(ffprobe, path):
     r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0",
                         "-show_entries", "stream=width,height", "-of", "json", str(path)],
@@ -218,12 +226,7 @@ def scrape_article(cfg, sess, site, did, title):
             try:
                 # 压缩原始 GIF（降帧率/分辨率 + 限色调色板重编），仍是动图、非视频；HTML 点击播放用。
                 # 默认 fps10/宽1000/128色 约为原始一半；可用 --gif-fps/--gif-width/--gif-colors 调更狠。
-                fps = getattr(cfg, "gif_fps", 10); gw = getattr(cfg, "gif_width", 1000)
-                gc = getattr(cfg, "gif_colors", 128)
-                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf",
-                           f"fps={fps},scale='min({gw},iw)':-1:flags=lanczos,"
-                           f"split[s0][s1];[s0]palettegen=max_colors={gc}:stats_mode=diff[p];"
-                           f"[s1][p]paletteuse=dither=bayer:bayer_scale=5",
+                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", gif_filter(cfg),
                            "-loop", "0", str(optgif)], optgif)
                 # 静帧：PDF 用静帧 + HTML 点击前的封面
                 run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "thumbnail",
@@ -330,6 +333,32 @@ def stage_scrape(cfg):
         why = "受 --limit 限制" if capped and not failures else "未抓完（超时/失败）"
         msg += f"；还有 {left} 篇{why} —— 再次运行同一命令会自动跳过已抓篇目接着抓"
     print(msg, flush=True)
+
+def stage_recompress_gif(cfg):
+    """已抓过之后想换 GIF 压缩比率：不重新抓取，直接从 raw/ 原图按当前 --gif-* 重压 opt/gif/（覆盖）。
+    之后再跑 --html 即用新 GIF 重建站点。需要 raw/ 原图还在（抓取时保留、gitignore 不删）。"""
+    rawdir = cfg.base / "raw"
+    raws = sorted(rawdir.rglob("*.gif")) if rawdir.exists() else []
+    if not raws:
+        print("[recompress-gif] 找不到 raw/ 原始 GIF —— 重压需要原图。若只留了成品，请重新 --scrape。")
+        return
+    n = fail = 0
+    for raw in raws:
+        did = raw.parent.name.replace("doc-", "")     # raw/doc-<did>/<name>.gif
+        optgif = cfg.opt / "gif" / f"doc-{did}" / f"{raw.stem}.gif"
+        try:
+            optgif.unlink()                            # 删旧的，强制按新参数重压（run_media 存在即跳过）
+        except FileNotFoundError:
+            pass
+        try:
+            run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", gif_filter(cfg),
+                       "-loop", "0", str(optgif)], optgif)
+            n += 1
+        except Exception as e:
+            fail += 1; print(f"  {raw.name} 重压失败：{e}")
+    fps = getattr(cfg, "gif_fps", 10); gw = getattr(cfg, "gif_width", 1000); gc = getattr(cfg, "gif_colors", 128)
+    print(f"[recompress-gif] 用 fps{fps}/宽{gw}/{gc}色 重压 {n} 个 GIF（失败 {fail}）-> opt/gif/。"
+          f"接着跑 --html 用新 GIF 重建站点。")
 
 # ---------------- 阶段 2：HTML 站 + ZIP ----------------
 
@@ -797,6 +826,8 @@ def main():
     ap.add_argument("--gif-fps", type=int, default=10, dest="gif_fps", help="GIF 压缩帧率（默认 10，越小越小）")
     ap.add_argument("--gif-width", type=int, default=1000, dest="gif_width", help="GIF 限宽像素（默认 1000）")
     ap.add_argument("--gif-colors", type=int, default=128, dest="gif_colors", help="GIF 调色板色数（默认 128，可 96/64 更小）")
+    ap.add_argument("--recompress-gif", action="store_true", dest="recompress_gif",
+                    help="已抓过后换 GIF 压缩比率：从 raw/ 原图按 --gif-* 重压 opt/gif/（不重抓），之后配 --html 重建")
     ap.add_argument("--fetch-toc", action="store_true", dest="fetch_toc",
                     help="用 requests 直接取目录树写 toc.json（端点在站点根 /core/data/jstree_<slug>.json，无需浏览器）")
     ap.add_argument("--scrape", action="store_true"); ap.add_argument("--html", action="store_true")
@@ -810,9 +841,9 @@ def main():
     cfg.edge = find_edge(cfg.edge)
     if cfg.all:
         cfg.scrape = cfg.html = cfg.pdf = True
-    if not (cfg.fetch_toc or cfg.scrape or cfg.html or cfg.pdf):
-        print("指定 --fetch-toc / --scrape / --html / --pdf / --all 之一"); sys.exit(1)
-    if (cfg.scrape or cfg.pdf) and not cfg.ffmpeg:
+    if not (cfg.fetch_toc or cfg.scrape or cfg.recompress_gif or cfg.html or cfg.pdf):
+        print("指定 --fetch-toc / --scrape / --recompress-gif / --html / --pdf / --all 之一"); sys.exit(1)
+    if (cfg.scrape or cfg.pdf or cfg.recompress_gif) and not cfg.ffmpeg:
         print("找不到 ffmpeg，--ffmpeg 指定后重试"); sys.exit(1)
 
     # 目录树：显式 --fetch-toc，或 scrape 时 toc.json 不存在则自动取（不再需要浏览器手动一步）
@@ -820,6 +851,8 @@ def main():
         fetch_toc(cfg)
     if cfg.scrape:
         stage_scrape(cfg)
+    if cfg.recompress_gif:                # 换压缩比率重压（不重抓）；通常再配 --html 重建
+        stage_recompress_gif(cfg)
     if cfg.html:
         stage_html(cfg)
     if cfg.pdf:

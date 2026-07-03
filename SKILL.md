@@ -7,7 +7,6 @@ description: >-
   做成离线手册、抓取整套帮助文档、合成一个 PDF/HTML",就使用本 skill,即使没明确说"skill"或具体产品名。也适用于在这些站点
   之上更新/重建已有的离线文档包。
 ---
-
 # 帆软帮助平台文档离线化（HTML 站 + 合集 PDF）
 
 把 `https://help.fanruan.com/<product>/` 整套文档抓下来，**严格按站点左侧目录树的顺序与层级**，产出两份成品：
@@ -19,33 +18,44 @@ description: >-
 
 ## 开始前：先跟用户说清，并让用户选要哪种产出
 
-动手前先用一两句话告诉用户你要做什么、大概怎么走，要先让用户选择下载哪个产品的离线文档包（dora / finebi7.x / finebi6.x / fineops / finereport / finedatalink），并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。可以这样说：
+动手前先用一两句话告诉用户你要做什么、大概怎么走，要先让用户选择下载哪个产品的离线文档包（dora / finebi7.x / finebi6.x / fineops / finereport / finedatalink），并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。含动图的产品，成品体积主要被 GIF 撑大。**动手前顺便提示用户选压缩档**（默认即可，想更小再调）：
 
 > 我会先抓取该产品的目录树和全部文章（含图片、动图、示例数据文件），再按你选的产出：
+>
 > - **HTML 离线站（SPA）**：常驻可折叠目录树（点篇名即在右侧切换正文、宽度可拖拽）、可搜索标题与正文、动图点击播放/再点停止、小示例数据可本地下载（大附件 >2MB 留官方直链，免得包太大），打包成一个 zip 方便传输；
 > - **合集 PDF**：按目录顺序合并、带书签大纲，动图用静帧、示例数据给官方下载链接。
-> 抓取约几分钟（看文章数和图片量），构建再几分钟。你要 HTML、PDF、还是两样都要？
+>   抓取约几分钟（看文章数和图片量），构建再几分钟。你要 HTML、PDF、还是两样都要？
+> - 选择 html 的，如果包含大量 gif 动图会极大影响最终 html 的体积，你更倾向于什么比例的压缩。
 
-按用户的选择决定 `archive.py` 的参数（`--scrape` 是两者共同前置，抓一次即可复用）：
+你要按用户的选择决定 `archive.py` 的参数（`--scrape` 是两者共同前置，抓一次即可复用）：
 
-| 用户想要 | 命令 |
-|---|---|
+
+| 用户想要  | 命令                                                               |
+| --------- | ------------------------------------------------------------------ |
 | 只要 HTML | `archive.py --product <slug> --base-dir <workdir> --scrape --html` |
-| 只要 PDF | `archive.py --product <slug> --base-dir <workdir> --scrape --pdf` |
-| 两样都要 | `archive.py --product <slug> --base-dir <workdir> --all` |
+| 只要 PDF  | `archive.py --product <slug> --base-dir <workdir> --scrape --pdf`  |
+| 两样都要  | `archive.py --product <slug> --base-dir <workdir> --all`           |
 
 （已经抓过一次后想补另一种，直接 `--html` 或 `--pdf` 即可，不用重抓。PDF 还需 ffmpeg + Edge/Chrome；只要 HTML 时不依赖浏览器。）
 
-### 顺带问用户：动图（GIF）压缩档位
+ 动图会压缩后放进离线包。默认档约为原始一半、画质基本无损；想让包更小可以更狠一点（画质会降）。用默认还是更小？
 
-含动图的产品，成品体积主要被 GIF 撑大。**动手前顺便提示用户选压缩档**（默认即可，想更小再调）：
-
-> 动图会压缩后放进离线包。默认档约为原始一半、画质基本无损；想让包更小可以更狠一点（画质会降）。用默认还是更小？
-> - **默认（推荐）**：`fps10 / 宽1000 / 128 色` ≈ 原始一半。
-> - **更小**：加 `--gif-fps 8 --gif-width 800 --gif-colors 64`，约到原始 1/5，画质明显下降。
-> - **极致**：系统若装了 `gifsicle`，可在构建后对 `assets/gif/**.gif` 再跑 `gifsicle -O3 --lossy=80 --colors 128 -b`（有损，常再省 30–60%）。
+ - **默认（推荐）**：`fps10 / 宽1000 / 128 色` ≈ 原始一半。
+ - **更小**：加 `--gif-fps 8 --gif-width 800 --gif-colors 64`，约到原始 1/5，画质明显下降。
+ - **极致**：系统若装了 `gifsicle`，可在构建后对 `assets/gif/**.gif` 再跑 `gifsicle -O3 --lossy=80 --colors 128 -b`（有损，常再省 30–60%）。
 
 默认不用加参数；用户要更小就把对应 `--gif-*` 加到 `--scrape` 命令上（压缩发生在抓取阶段）。
+
+### 已生成过 HTML 后，想换 GIF 压缩比率（不重新抓取）
+
+用户已抓过、也生成过 HTML，之后又想**换个 GIF 压缩比率**时，**不必重抓**——GIF 压缩本在 `--scrape` 里做，但重跑 `--scrape` 会跳过已抓文章（不会重压）。改用 `--recompress-gif`：从保留的 `raw/` 原图按新 `--gif-*` 参数重压 `opt/gif/`（覆盖旧的），再跑 `--html` 用新 GIF 重建站点：
+
+```
+python scripts/archive.py --product <slug> --base-dir <workdir> \
+    --recompress-gif --gif-fps 8 --gif-width 800 --gif-colors 64 --html
+```
+
+> 前提：`raw/` 原图还在（抓取时保留、`.gitignore` 不删）。若只留了成品、`raw/` 已删，则只能重新 `--scrape`。PDF 用静帧、与 GIF 压缩比率无关，无需重建。
 
 ## 为什么这么设计（务必先读，是血泪教训）
 
@@ -106,6 +116,7 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 ## 验收（务必真机验证，需检查性能）
 
 构建完按 `references/build-rules.md` 的"验收标准"逐项核对，重点：
+
 - HTML：`index.html` 外壳 + 正文片段 `assets/docs/`、素材 `assets/` 外链（片段 >8MB 多半误内嵌 base64，不合格）；`document.querySelectorAll('video').length` **=0**（整套不用 video）；目录树**常驻、可展开折叠、多级嵌套、右缘可拖拽调宽并记忆**；点篇名只换右侧正文（树不重载）、当前篇高亮且祖先自动展开；深链 `index.html#doc-<id>` 直达；点"▶ 播放动图"才加载、再点"■ 停止"释放；搜索框能搜标题与正文、**标题匹配排在正文匹配前**、点结果切正文并高亮。
 - PDF 无页眉页脚、无 `file:///` 路径泄露；书签层级=目录树、点击跳转正确、页面内超链可跳转；动图为静帧带标注。
 
