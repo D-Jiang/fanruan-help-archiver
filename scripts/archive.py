@@ -122,13 +122,34 @@ def run_media(cmd, out_path, timeout=180):
     if r.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
         raise RuntimeError((r.stderr or r.stdout or b"")[:600].decode("utf-8", "ignore"))
 
-def gif_filter(cfg):
-    """GIF 压缩 ffmpeg -vf（降帧率/限宽 + 限色调色板重编）。抓取与重压共用同一套。"""
+def gif_scale(cfg):
     fps = getattr(cfg, "gif_fps", 10); gw = getattr(cfg, "gif_width", 1000)
-    gc = getattr(cfg, "gif_colors", 128)
-    return (f"fps={fps},scale='min({gw},iw)':-1:flags=lanczos,"
-            f"split[s0][s1];[s0]palettegen=max_colors={gc}:stats_mode=diff[p];"
-            f"[s1][p]paletteuse=dither=bayer:bayer_scale=5")
+    return f"fps={fps},scale='min({gw},iw)':-1:flags=lanczos"
+
+def compress_gif(cfg, raw, optgif):
+    """两遍 ffmpeg 压 GIF：先生成调色板（帧只缓冲一遍、产物是张小 PNG），再套用（逐帧流式、内存很低）。
+    刻意不用单次 `split[s0][s1]`——那会把每帧缓冲两遍（palettegen + paletteuse），大 GIF 上峰值内存翻倍，
+    在内存受限（如 1.5GB agent）里会 OOM。两遍法把峰值砍到约一半，且 ffmpeg 是子进程、帧不进 Python 内存。"""
+    optgif = Path(optgif)
+    if optgif.exists() and optgif.stat().st_size > 0:
+        return                                     # 已压过，跳过（断点续）
+    gc = getattr(cfg, "gif_colors", 128); scale = gif_scale(cfg)
+    pal = optgif.with_name(optgif.stem + ".pal.png")
+    try:
+        pal.unlink()                               # 删旧调色板，确保按当前参数重算
+    except FileNotFoundError:
+        pass
+    try:
+        run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf",
+                   f"{scale},palettegen=max_colors={gc}:stats_mode=diff", str(pal)], pal)
+        run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-i", str(pal), "-lavfi",
+                   f"[0:v]{scale}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5",
+                   "-loop", "0", str(optgif)], optgif)
+    finally:
+        try:
+            pal.unlink()
+        except FileNotFoundError:
+            pass
 
 def image_dims(ffprobe, path):
     r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0",
@@ -226,8 +247,7 @@ def scrape_article(cfg, sess, site, did, title):
             try:
                 # 压缩原始 GIF（降帧率/分辨率 + 限色调色板重编），仍是动图、非视频；HTML 点击播放用。
                 # 默认 fps10/宽1000/128色 约为原始一半；可用 --gif-fps/--gif-width/--gif-colors 调更狠。
-                run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", gif_filter(cfg),
-                           "-loop", "0", str(optgif)], optgif)
+                compress_gif(cfg, raw, optgif)     # 两遍法，内存受限也不 OOM
                 # 静帧：PDF 用静帧 + HTML 点击前的封面
                 run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", "thumbnail",
                            "-frames:v", "1", str(poster)], poster)
@@ -351,8 +371,7 @@ def stage_recompress_gif(cfg):
         except FileNotFoundError:
             pass
         try:
-            run_media([cfg.ffmpeg, "-y", "-i", str(raw), "-vf", gif_filter(cfg),
-                       "-loop", "0", str(optgif)], optgif)
+            compress_gif(cfg, raw, optgif)
             n += 1
         except Exception as e:
             fail += 1; print(f"  {raw.name} 重压失败：{e}")

@@ -28,7 +28,10 @@
 
 对每张原图生成外部变体
 
-- GIF → **压缩 GIF**（HTML 用，仍是动图、非视频）：`-vf "fps=10,scale='min(1000,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5" -loop 0`（默认 fps10/宽1000/**128 色**约为原始一半；`--gif-fps`/`--gif-width`/`--gif-colors` 可调更狠，如 fps8/800/64 可到 ~1/5，但画质明显下降。更极致可外挂 gifsicle `--lossy`，见 ROADMAP）
+- GIF → **压缩 GIF**（HTML 用，仍是动图、非视频）：**两遍 ffmpeg**（见 `archive.py` 的 `compress_gif`）——
+  1. 生成调色板：`-vf "fps=10,scale='min(1000,iw)':-1:flags=lanczos,palettegen=max_colors=128:stats_mode=diff" pal.png`
+  2. 套用调色板：`-i in.gif -i pal.png -lavfi "[0:v]fps=10,scale='min(1000,iw)':-1[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5" -loop 0 out.gif`
+  **为何两遍而非单次 `split[s0][s1]`**：单次 split 把每帧缓冲两遍（palettegen + paletteuse），大 GIF 峰值内存翻倍——实测一张 939KB/187帧 GIF 单次 **387MB** vs 两遍 **97MB**（产物同为 447KB），在内存受限（如 1.5GB agent）里两遍能避免 OOM。默认 fps10/宽1000/**128色**约为原始一半；`--gif-fps`/`--gif-width`/`--gif-colors` 可调更狠（fps8/800/64 ~1/5，画质降）。⚠️ **别改用 Pillow 逐帧压**：Pillow 把所有帧读进 Python 进程、保存动图又需全帧在内存，反而更吃内存（就是那个 1535MB OOM 的来源）。更极致压缩可外挂 gifsicle `--lossy`，见 ROADMAP。
 - GIF → **静帧 PNG**：`-vf thumbnail -frames:v 1`（自动挑代表帧；HTML 当封面 poster + PDF 当静帧）
 - 静态图 → **WebP**（HTML，限宽 1100 q72）/ **JPEG**（PDF，限宽 1600 q82）；不放大、保宽高比
 

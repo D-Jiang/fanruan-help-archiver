@@ -4,6 +4,12 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.7.4] - 2026-07-03
+### Changed
+- GIF 压缩改**两遍 ffmpeg**（palettegen 出小调色板 → paletteuse 逐帧流式套用），取代单次 `split[s0][s1]`。单次 split 把每帧缓冲两遍、大 GIF 峰值内存翻倍；实测 939KB/187帧：**387MB → 97MB**（产物同 447KB），内存受限 agent（如 1.5GB）不再 OOM。`compress_gif` 幂等、自动清理临时调色板
+### Docs
+- build-rules 注明：**别用 Pillow 逐帧压**（全帧进 Python 内存，反而更吃内存，是 1535MB OOM 的来源）
+
 ## [2.7.3] - 2026-06-30
 ### Added
 - `--recompress-gif`：已抓过后想换 GIF 压缩比率时，从 `raw/` 原图按新 `--gif-*` 重压 `opt/gif/`（不重抓），再 `--html` 重建。抽出共用的 `gif_filter()`
@@ -80,6 +86,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.7.4]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.3...v2.7.4
 [2.7.3]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.2...v2.7.3
 [2.7.2]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.1...v2.7.2
 [2.7.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.0...v2.7.1
