@@ -4,15 +4,14 @@
 
 ## 产品 slug（URL 路径段）
 
-| 产品 | slug | 首页 |
-|---|---|---|
-| Dora / Data Agent | `dora`（站内链接有时用别名 `dataagent`） | https://help.fanruan.com/dora/ |
-| **FineBI 7.X**（当前默认） | `finebi` | https://help.fanruan.com/finebi/ |
-| **FineBI 6.X** | `finebi6.X` | https://help.fanruan.com/finebi6.X/ |
-| FineBI 7.0 英文 | `finebi-en` | https://help.fanruan.com/finebi-en/ |
-| FineReport | `finereport` | https://help.fanruan.com/finereport/ |
-| FineOps | `fineops` | https://help.fanruan.com/fineops/ |
-| FineDataLink | `finedatalink` | https://help.fanruan.com/finedatalink/ |
+| 产品                 | slug                                         | 首页                                   |
+| -------------------- | -------------------------------------------- | -------------------------------------- |
+| Dora / Data Agent    | `dora`（站内链接有时用别名 `dataagent`） | https://help.fanruan.com/dora/         |
+| **FineBI 7.X** | `finebi`                                   | https://help.fanruan.com/finebi/       |
+| **FineBI 6.X** | `finebi6.X`                                | https://help.fanruan.com/finebi6.X/    |
+| FineReport           | `finereport`                               | https://help.fanruan.com/finereport/   |
+| FineOps              | `fineops`                                  | https://help.fanruan.com/fineops/      |
+| FineDataLink         | `finedatalink`                             | https://help.fanruan.com/finedatalink/ |
 
 > **版本即 slug**：同一产品的不同大版本是**不同的 slug**（独立的一套文档），不是同一套里的开关。FineBI 尤其要注意区分——`finebi` = **7.X**（首页有「您正在浏览 7.X，点击跳转 6.X」的提示），`finebi6.X` = **6.X**；更老的 5.1/5.0/4.1/4.0 也各有 slug。抓哪个版本就传哪个 slug（`--product finebi` 或 `--product finebi6.X`）。slug 里允许有点号/大写（如 `finebi6.X`），脚本对 slug 做了 `re.escape`，不受影响。
 >
@@ -21,7 +20,6 @@
 ## 目录树
 
 - **数据源（关键：在站点根 `/core/`，不是 `/<product>/core/`）**：`GET https://help.fanruan.com/core/data/jstree_<product>.json`。该端点对**普通 requests 直接返回完整 JSON**，无需 cookie/浏览器/特殊头（给个正常 UA 即可）。`archive.py` 的 `fetch_toc()` 就是这么取的：`--fetch-toc`（或 `--scrape` 时 toc 缺失会自动取）。**取目录树不再需要浏览器。**
-- **历史坑（已澄清，别再踩）**：过去以为"必须浏览器同源 fetch、服务端挡非浏览器"，**其实是 URL 错了**——之前用 `/<product>/core/data/jstree_<product>.json`（多了 `/<product>/` 前缀），该路径**对所有客户端（含浏览器同源 fetch）都返回空/404**，才被误读成"挡爬虫"。换成**站点根**路径后纯 requests 即可。
 - **退路**（万一某产品端点异常）：浏览器里读 ExtJS 内存模型——
   ```js
   let tp; Ext.ComponentMgr.all.each(c=>{ if(c.getRootNode&&c.getRootNode()) tp=c; });
@@ -55,13 +53,13 @@
 
 ## 已知规模参考（各产品文章数，来自 jstree，2026-06）
 
-| 产品 | 文章数 | 备注 |
-|---|---|---|
-| dora | ~58 | 69 个 GIF（最大单个 ~22MB） |
-| fineops | ~211 | |
-| finedatalink | ~974 | |
-| **finebi**（7.X） | **~1262** | 上千篇 |
-| **finebi6.X** | **~1370** | 上千篇 |
-| **finereport** | **~2414** | 最大 |
+| 产品                 | 文章数          | 备注                        |
+| -------------------- | --------------- | --------------------------- |
+| dora                 | ~58             | 69 个 GIF（最大单个 ~22MB） |
+| fineops              | ~211            |                             |
+| finedatalink         | ~974            |                             |
+| **finebi**7.X  | **~1262** | 上千篇                      |
+| **finebi6.X**  | **~1370** | 上千篇                      |
+| **finereport** | **~2414** | 最大                        |
 
 上千篇的产品（finebi/finereport）务必注意：抓取节流（每篇 0.3–1s）+ **断点续 `--limit` 分批**、磁盘/成品体积、PDF 阶段耗时（见 `../ROADMAP.md`）。数字随官方更新会变，以 `--fetch-toc` 实取为准。

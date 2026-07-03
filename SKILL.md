@@ -2,7 +2,7 @@
 name: fanruan-help-archiver
 description: >-
   抓取帆软帮助平台(help.fanruan.com)某个产品的整套文档,产出"带常驻可折叠目录树、可搜索、动图可点击播放的离线 HTML 单页站(SPA,点目录树即在右侧切换正文)"和"带书签大纲的合集 PDF"。
-  适用于 dora / finebi7.x / finebi6.x / fineops / finereport / finedatalink 等所有 help.fanruan.com/<product>/ 下的产品——它们共用同一套
+  适用于 dora / finebi(FineBI 7.X) / finebi6.X(FineBI 6.X) / fineops / finereport / finedatalink 等所有 help.fanruan.com/<product>/ 下的产品——它们共用同一套
   ExtJS 目录树 + doc-view 页面结构。只要用户提到要"把帆软文档/help.fanruan.com 的文档下载、离线化、导出成 HTML 或 PDF、
   做成离线手册、抓取整套帮助文档、合成一个 PDF/HTML",就使用本 skill,即使没明确说"skill"或具体产品名。也适用于在这些站点
   之上更新/重建已有的离线文档包。
@@ -18,7 +18,7 @@ description: >-
 
 ## 开始前：先跟用户说清，并让用户选要哪种产出
 
-动手前先用一两句话告诉用户你要做什么、大概怎么走，要先让用户选择下载哪个产品的离线文档包（dora / finebi7.x / finebi6.x / fineops / finereport / finedatalink），并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。含动图的产品，成品体积主要被 GIF 撑大。**动手前顺便提示用户选压缩档**（默认即可，想更小再调）：
+动手前先用一两句话告诉用户你要做什么、大概怎么走，要先让用户选择下载哪个产品的离线文档包（dora / FineBI 7.X（slug `finebi`）/ FineBI 6.X（slug `finebi6.X`）/ fineops / finereport / finedatalink；**`--product` 传 slug，不是 "finebi7.x" 那种写法，否则取树会 404**），并**让用户选只要 HTML、只要 PDF、还是两样都要**——不必默认都出。含动图的产品，成品体积主要被 GIF 撑大。**动手前顺便提示用户选压缩档**（默认即可，想更小再调）：
 
 > 我会先抓取该产品的目录树和全部文章（含图片、动图、示例数据文件），再按你选的产出：
 >
