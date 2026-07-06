@@ -447,6 +447,14 @@ main mark.hit{background:#fde68a;color:inherit;padding:0 1px;border-radius:2px}
 .err{color:#b91c1c}
 table{border-collapse:collapse;margin:10px 0}td,th{border:1px solid #ccc;padding:4px 8px}
 code,pre{background:#f3f4f6;border-radius:4px}pre{padding:12px;overflow:auto}
+/* 官网正文里的行内高亮/提示 span（警告红、路径灰、公式绿、SQL青、目录紫、链接蓝）——class 抓取时已保留，还原官网样式 */
+.ed_link,.ed_lujing,.ed_gongshi,.ed_jinggao,.ed_sql,.ed_mulu{display:inline-block;text-indent:0;padding:0 4px}
+.ed_link{color:#1d7ece;text-decoration:underline}
+.ed_lujing{background:#f9f9f9;color:#78828c;font-size:13px}
+.ed_gongshi{background:#f9f9f9;color:#35A07A;font-size:13px}
+.ed_jinggao{background:#FFF8F8;border:1px solid #FFEBEB;color:#dc4646;font-size:14px}
+.ed_sql{background:#f9f9f9;color:#1bc1b5;font-size:13px}
+.ed_mulu{color:#7d65ba;font-size:13px}
 .vplay{position:relative;display:inline-block;margin:8px 0;max-width:100%}
 .vplay .vposter{display:block;max-width:100%;border:1px solid #eee;border-radius:6px}
 .vplay-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(17,24,39,.66);color:#fff;border:none;border-radius:40px;padding:9px 18px;font-size:14px;cursor:pointer}
@@ -770,6 +778,13 @@ h1{font-size:22px;border-left:4px solid #2563eb;padding-left:10px}
 img{max-width:100%;border:1px solid #eee;border-radius:4px}
 table{border-collapse:collapse;margin:10px 0}td,th{border:1px solid #ccc;padding:4px 8px}
 code,pre{background:#f3f4f6;border-radius:4px}pre{padding:10px;white-space:pre-wrap}
+.ed_link,.ed_lujing,.ed_gongshi,.ed_jinggao,.ed_sql,.ed_mulu{display:inline-block;text-indent:0;padding:0 4px}
+.ed_link{color:#1d7ece;text-decoration:underline}
+.ed_lujing{background:#f9f9f9;color:#78828c;font-size:13px}
+.ed_gongshi{background:#f9f9f9;color:#35A07A;font-size:13px}
+.ed_jinggao{background:#FFF8F8;border:1px solid #FFEBEB;color:#dc4646;font-size:14px}
+.ed_sql{background:#f9f9f9;color:#1bc1b5;font-size:13px}
+.ed_mulu{color:#7d65ba;font-size:13px}
 figure.gifframe{position:relative;display:inline-block;margin:10px 0;border:1px solid #fde68a;border-radius:6px;padding:4px}
 figure.gifframe .badge{position:absolute;top:8px;right:8px;background:rgba(234,88,12,.92);color:#fff;font-size:11px;padding:2px 8px;border-radius:10px}
 figure.gifframe figcaption{color:#b45309;font-size:11px;margin-top:4px}

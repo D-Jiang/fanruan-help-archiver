@@ -4,6 +4,10 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.8.1] - 2026-07-03
+### Fixed
+- 还原官网正文的行内提示样式：`.ed_jinggao`(警告红) / `.ed_lujing`(路径) / `.ed_gongshi`(公式) / `.ed_sql` / `.ed_mulu` / `.ed_link` —— class 抓取时已保留，但 HTML_CSS/PDF_CSS 没定义，导致红色警告框等渲染成普通文字。已补齐全部 6 类到 HTML 与 PDF 模板
+
 ## [2.8.0] - 2026-07-03
 ### Added
 - **`--jobs N`**：并发抓取 + ffmpeg 编码（线程池）。请求按 `--delay` 全局节流（礼貌）、`articles.json` 落盘/共享态加锁，**保持断点续 + `--limit`、输出仍按 toc 顺序**。默认 1（不变/安全）；并发**成倍吃内存**，内存受限用 1~2
@@ -93,6 +97,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.8.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.4...v2.8.0
 [2.7.4]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.3...v2.7.4
 [2.7.3]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.2...v2.7.3
