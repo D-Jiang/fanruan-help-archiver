@@ -6,6 +6,8 @@
   python archive.py --product dora --base-dir D:\\out --all
   分步： --fetch-toc | --scrape | --html | --pdf （可组合；--all = scrape+html+pdf）
   取树纯 requests、无需浏览器；--scrape 时 toc 缺失会自动取。
+  产物落在 <base-dir>/<product>/：cache/（缓存）+ site/（可浏览站点）+ releases/<label>/（交付留底）。
+  --refresh 增量跟上官方更新；--label 给留底命名；--keep N 只留最近 N 份自动留底。
 
 依赖：requests beautifulsoup4 pypdf；系统装 ffmpeg/ffprobe（PDF 还需 Edge/Chrome）。
 规则细节见 references/build-rules.md，禁止项务必遵守（别 base64 单文件、别初始自动播放；动图压缩后点击播放）。
@@ -41,6 +43,64 @@ def find_edge(override=None):
         "msedge", "chrome", "chromium", "google-chrome",
     ]
     return detect(cands, override)
+
+# ---------------- 输出目录布局 ----------------
+#
+# <base-dir>/<product>/          ← 每产品一个独立命名空间（一个 --base-dir 可放多个产品）
+# ├── cache/                     ← 抓取缓存：可复用、别手动动
+# │   ├── toc.json  articles.json  failures.json
+# │   ├── raw/                   原始素材（换 GIF 压缩比率要用）
+# │   ├── opt/                   优化后素材 img|gif|poster|pdfimg
+# │   ├── files/                 附件/示例数据
+# │   └── pdf-pages/             单篇 PDF（续跑复用）
+# ├── site/                      ← 最近一次 --html 的可浏览站点（覆盖式；丢了从 zip 解开即可）
+# └── releases/<label>/          ← 每次构建的交付留底
+#     ├── <product>.zip  <product>_合集[_卷N].pdf
+#     └── build-info.json        构建参数/时间/篇数 —— 回答"这是哪次建的"
+#
+# 为什么每产品要独立一层：曾真实踩过——同一个扁平目录里先建 finedatalink、再建 finebi6.X，
+# articles.json/toc.json/site/ 全被静默覆盖，只有按产品命名的 zip 幸存下来，造成"两个包都在"
+# 的假象，实则前者的数据已经没了。有了这一层，两个产品在结构上就不可能互相覆盖。
+# site/ 与 zip 是同一份内容（finebi6.X 实测 1.1G + 991M），故 site 只留最新一份、不进 releases。
+
+# 自动时间戳留底（含同秒去重后缀 -2/-3…）；--label 命名的不长这样，永不自动清理
+AUTO_LABEL = re.compile(r"\d{8}-\d{6}(-\d+)?")
+
+def dir_size(p):
+    return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file())
+
+def release_dir(cfg):
+    """本次构建的留底目录。label 在 main() 里**每次调用只算一次**，所以同一条命令里
+    --html 与 --pdf 会落进同一个留底；分两次跑则各自成一份（要合并就显式传同一个 --label）。"""
+    d = cfg.releases / cfg.label
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+def write_build_info(cfg, **kw):
+    """构建留痕：同一留底里各阶段增量合并（--html 写 html 段、--pdf 写 pdf 段，互不覆盖）。"""
+    p = release_dir(cfg) / "build-info.json"
+    info = {}
+    if p.exists():
+        try:
+            info = json.loads(p.read_text(encoding="utf-8"))
+        except Exception:
+            info = {}
+    info.update({"product": cfg.product, "label": cfg.label,
+                 "built_at": time.strftime("%Y-%m-%d %H:%M:%S")})
+    info.update(kw)
+    write_json_atomic(p, info)
+
+def prune_releases(cfg):
+    """按 --keep N 只保留最近 N 份**自动时间戳**留底。--label 命名的（专题包等）视为你在乎的，
+    永不自动清理。删除会逐条打印名字和体积——每份留底可达数 GB，不静默删。"""
+    keep = int(getattr(cfg, "keep", 0) or 0)
+    if keep <= 0 or not cfg.releases.exists():
+        return
+    auto = sorted(d for d in cfg.releases.iterdir() if d.is_dir() and AUTO_LABEL.fullmatch(d.name))
+    for d in auto[:-keep]:
+        mb = dir_size(d) / 1048576
+        shutil.rmtree(d, ignore_errors=True)
+        print(f"  · 清理旧留底 {d.name}（{mb:.0f}MB）—— --keep {keep}", flush=True)
 
 # ---------------- toc 工具 ----------------
 
@@ -250,7 +310,7 @@ def scrape_article(cfg, sess, site, did, title, old=None):
         iurl = urljoin(url, real)
         fname = os.path.basename(urlparse(iurl).path) or f"img-{did}-{im_i}"
         stem = os.path.splitext(fname)[0]
-        raw = cfg.base / "raw" / f"doc-{did}" / fname
+        raw = cfg.raw / f"doc-{did}" / fname
         cached = raw.exists() and raw.stat().st_size > 0
         if cached:
             with raw.open("rb") as fh:               # 只读 16 字节验魔数，大图不整读
@@ -315,7 +375,7 @@ def scrape_article(cfg, sess, site, did, title, old=None):
         a["data-attach-url"] = durl
         if not a.get_text(strip=True):
             a.string = fname
-        dest = cfg.base / "files" / f"doc-{did}" / fname
+        dest = cfg.files / f"doc-{did}" / fname
         if dest.exists() and dest.stat().st_size > 0:        # 之前下过的小文件，复用
             a["data-attach-local"] = f"files/doc-{did}/{fname}"
             continue
@@ -344,7 +404,7 @@ def stage_scrape(cfg):
     sess.headers.update({"User-Agent": UA})
     site = f"https://help.fanruan.com/{cfg.product}/"
 
-    art_path = cfg.base / "articles.json"
+    art_path = cfg.articles
     done = {}                                   # 已抓的篇（断点续抓的依据）
     if art_path.exists():
         try:
@@ -409,7 +469,7 @@ def stage_scrape(cfg):
             list(ex.map(lambda a: handle(*a), todo))
 
     write_json_atomic(art_path, ordered())      # 末次全量写：refresh 顺带清掉已从 toc 移除的篇目
-    write_json_atomic(cfg.base / "failures.json", failures)
+    write_json_atomic(cfg.failures, failures)
     total = len(ordered()); left = len(articles) - total
     if refresh:
         msg = (f"[refresh] 检查 {len(todo)} 篇：未变 {same_n[0]}、有更新 {upd_n[0]}、新增 {new_n[0]}；"
@@ -424,7 +484,7 @@ def stage_scrape(cfg):
 def stage_recompress_gif(cfg):
     """已抓过之后想换 GIF 压缩比率：不重新抓取，直接从 raw/ 原图按当前 --gif-* 重压 opt/gif/（覆盖）。
     之后再跑 --html 即用新 GIF 重建站点。需要 raw/ 原图还在（抓取时保留、gitignore 不删）。"""
-    rawdir = cfg.base / "raw"
+    rawdir = cfg.raw
     raws = sorted(rawdir.rglob("*.gif")) if rawdir.exists() else []
     if not raws:
         print("[recompress-gif] 找不到 raw/ 原始 GIF —— 重压需要原图。若只留了成品，请重新 --scrape。")
@@ -764,9 +824,9 @@ def build_landing(cfg, toc, present):
 def stage_html(cfg):
     from bs4 import BeautifulSoup
     toc = json.loads(Path(cfg.toc).read_text(encoding="utf-8"))
-    records = json.loads((cfg.base / "articles.json").read_text(encoding="utf-8"))
+    records = json.loads(cfg.articles.read_text(encoding="utf-8"))
     did_set = all_dids(toc)
-    site = cfg.base / "site"
+    site = cfg.site                                   # 覆盖式：只留最新一份可浏览站点（留底看 releases/）
     if site.exists():
         shutil.rmtree(site)
     (site / "assets" / "docs").mkdir(parents=True, exist_ok=True)
@@ -774,8 +834,8 @@ def stage_html(cfg):
         src = cfg.opt / sub
         if src.exists():
             shutil.copytree(src, site / "assets" / sub, dirs_exist_ok=True)
-    if (cfg.base / "files").exists():                 # 附件/示例数据，随站点带走
-        shutil.copytree(cfg.base / "files", site / "assets" / "files", dirs_exist_ok=True)
+    if cfg.files.exists():                            # 附件/示例数据，随站点带走
+        shutil.copytree(cfg.files, site / "assets" / "files", dirs_exist_ok=True)
 
     # SPA：index.html 是常驻外壳；正文片段**分片打包**——不再一篇一文件（上千个 doc-*.js），
     # 按 toc 顺序每 DOCS_PER_PACK 篇合并成一个 pack-<k>.js。__PACK__[did]=k 告诉前端某篇在哪个 pack；
@@ -802,13 +862,21 @@ def stage_html(cfg):
         page_shell(cfg, tree_json, pack_json, build_landing(cfg, toc, present)), encoding="utf-8")
     (site / "assets" / "search-index.js").write_text(build_search_index(entries), encoding="utf-8")  # 倒排索引
 
-    zip_path = shutil.make_archive(str(cfg.base / cfg.product), "zip", str(site))
+    rel = release_dir(cfg)
+    zip_path = shutil.make_archive(str(rel / cfg.product), "zip", str(site))
     idx_kb = (site / "index.html").stat().st_size / 1024
     avg_kb = (sum(psizes) / len(psizes) / 1024) if psizes else 0
     sidx_kb = (site / "assets" / "search-index.js").stat().st_size / 1024
+    write_build_info(cfg, articles=len(records), html={
+        "packs": len(packs), "site_mb": round(dir_size(site) / 1048576, 1),
+        "zip_mb": round(Path(zip_path).stat().st_size / 1048576, 1),
+        "search_index_kb": round(sidx_kb),
+        "gif": {"fps": getattr(cfg, "gif_fps", 10), "width": getattr(cfg, "gif_width", 1000),
+                "colors": getattr(cfg, "gif_colors", 128)}})
     print(f"[html] SPA：index 外壳 {idx_kb:.0f}KB（含目录树+分片映射）+ {len(records)} 篇 → {len(packs)} 个 pack"
           f"(assets/docs/，均 {avg_kb:.0f}KB) + 倒排搜索索引 {sidx_kb:.0f}KB -> {site}")
     print(f"[html] 打包 -> {zip_path}")
+    prune_releases(cfg)
     big = [pk for pk, s in zip(packs, psizes) if s > 8 * 1048576]
     if big:
         print(f"  ⚠ 这些 pack >8MB，检查是否误内嵌了 base64（应外链）: {big}")
@@ -841,9 +909,9 @@ def stage_pdf(cfg):
     if not cfg.edge:
         print("[pdf] 找不到 Edge/Chrome，--edge 指定后重试"); return
     toc = json.loads(Path(cfg.toc).read_text(encoding="utf-8"))
-    records = json.loads((cfg.base / "articles.json").read_text(encoding="utf-8"))
-    build = cfg.base / "build"; build.mkdir(parents=True, exist_ok=True)
-    dist = cfg.base / "dist"; dist.mkdir(parents=True, exist_ok=True)
+    records = json.loads(cfg.articles.read_text(encoding="utf-8"))
+    build = cfg.pdfpages; build.mkdir(parents=True, exist_ok=True)   # 单篇 PDF 是缓存（续跑复用）
+    dist = release_dir(cfg)                                          # 合集 PDF 是交付物 -> 留底目录
 
     def fileuri(p):
         return Path(p).resolve().as_uri()
@@ -930,6 +998,7 @@ def stage_pdf(cfg):
         groups.append(cur_roots)
 
     multi = len(groups) > 1
+    vols = []
     for vi, roots in enumerate(groups, 1):
         writer = PdfWriter(); start = {}; cur = 0        # 每卷独立 writer，峰值内存也只有一卷
         for did in (d for r in roots for d in avail(r)):  # avail 即 toc 深度优先顺序
@@ -956,17 +1025,27 @@ def stage_pdf(cfg):
         with open(out, "wb") as f:
             writer.write(f)
         tag = f"卷{vi}/{len(groups)}: " if multi else ""
+        vols.append({"file": out.name, "pages": cur, "mb": round(out.stat().st_size / 1048576, 1)})
         print(f"[pdf] {tag}{cur} 页 -> {out}  ({out.stat().st_size / 1048576:.1f}MB)")
     if multi:
         print(f"[pdf] 共 {len(groups)} 卷（单卷上限 {budget // 1048576}MB；--pdf-max-mb 0 可关分卷出单文件）")
+    write_build_info(cfg, pdf={"volumes": vols, "max_mb": getattr(cfg, "pdf_max_mb", 300)})
+    prune_releases(cfg)
 
 # ---------------- main ----------------
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--product", required=True, help="产品 slug，如 dora/finebi/fineops/finereport")
-    ap.add_argument("--base-dir", default=".", help="工作目录（toc.json 所在、产物输出处）")
-    ap.add_argument("--toc", default=None, help="toc.json 路径（默认 <base>/toc.json）")
+    ap.add_argument("--base-dir", default=".", help="工作目录；产物落在 <base-dir>/<product>/ 下"
+                                                    "（cache/ 缓存 + site/ 可浏览站点 + releases/<label>/ 交付留底）")
+    ap.add_argument("--toc", default=None, help="toc.json 路径（默认 <base>/<product>/cache/toc.json）")
+    ap.add_argument("--label", default=None,
+                    help="本次构建的留底名（默认时间戳如 20260717-143205）。命名的留底不会被 --keep 自动清理，"
+                         "适合专题包/不同 GIF 档；分两次跑 --html 和 --pdf 时传同一个 --label 可落进同一份留底")
+    ap.add_argument("--keep", type=int, default=3,
+                    help="只保留最近 N 份**自动时间戳**留底，多余的删掉（默认 3；0=不清理）。"
+                         "--label 命名的留底永不自动清理。每份留底可达数 GB，删除会逐条打印")
     ap.add_argument("--ffmpeg", default=None); ap.add_argument("--ffprobe", default=None)
     ap.add_argument("--edge", default=None, help="Edge/Chrome 可执行路径")
     ap.add_argument("--delay", type=float, default=0.4, help="每篇抓取间隔秒（并发时为全局节流间隔）")
@@ -990,9 +1069,28 @@ def main():
     ap.add_argument("--scrape", action="store_true"); ap.add_argument("--html", action="store_true")
     ap.add_argument("--pdf", action="store_true"); ap.add_argument("--all", action="store_true")
     cfg = ap.parse_args()
-    cfg.base = Path(cfg.base_dir).resolve()
-    cfg.opt = cfg.base / "opt"
-    cfg.toc = cfg.toc or str(cfg.base / "toc.json")
+    # 目录布局见文件头「输出目录布局」。每产品独立一层，缓存/站点/留底三者分开。
+    cfg.root = Path(cfg.base_dir).resolve()      # 用户给的工作目录，可容纳多个产品
+    cfg.base = cfg.root / cfg.product            # 每产品独立命名空间（换产品不会互相覆盖）
+    cfg.cache = cfg.base / "cache"               # 抓取缓存：可复用、别手动动
+    cfg.opt = cfg.cache / "opt"
+    cfg.raw = cfg.cache / "raw"
+    cfg.files = cfg.cache / "files"
+    cfg.pdfpages = cfg.cache / "pdf-pages"
+    cfg.articles = cfg.cache / "articles.json"
+    cfg.failures = cfg.cache / "failures.json"
+    cfg.site = cfg.base / "site"                 # 最近一次构建的可浏览站点（覆盖式）
+    cfg.releases = cfg.base / "releases"         # 每次构建的交付留底
+    cfg.toc = cfg.toc or str(cfg.cache / "toc.json")
+    cfg.cache.mkdir(parents=True, exist_ok=True)
+    # 留底标签**整条命令只算一次**：--html 与 --pdf 同跑会落进同一份留底。
+    # 时间戳只精确到秒，同秒内跑两次会撞名、把两次构建并进同一份留底（小产品构建不到 1 秒，
+    # 实测撞得到）——撞了就加 -2/-3 后缀，保证每次调用各自成一份。
+    if not cfg.label:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        cfg.label, n = stamp, 2
+        while (cfg.releases / cfg.label).exists():
+            cfg.label = f"{stamp}-{n}"; n += 1
     cfg.ffmpeg = detect(["ffmpeg"], cfg.ffmpeg)
     cfg.ffprobe = detect(["ffprobe"], cfg.ffprobe)
     cfg.edge = find_edge(cfg.edge)

@@ -4,6 +4,23 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.10.0] - 2026-07-17
+### Changed
+- **产物目录结构化（不兼容旧布局）**：过去 base-dir 是一个扁平共享命名空间，`site/`/`dist/`/`raw/`/`opt/`/`articles.json`/`toc.json` 全挤在一层且**不按产品区分** —— 换个产品再构建会把前一个的数据**静默覆盖**，只有按产品命名的 zip 幸存，造成"两个包都在"的假象（实跑现场：`finedatalink.zip` 304M 成了孤儿，其 articles/toc/site 早被 finebi6.X 覆盖）。现在：
+  ```
+  <base-dir>/<product>/          每产品独立命名空间，结构上不可能互相覆盖
+  ├── cache/                     toc/articles/failures/raw/opt/files/pdf-pages —— 可复用、别手动动
+  ├── site/                      最近一次 --html 的可浏览站点（覆盖式；丢了从 zip 解开）
+  └── releases/<label>/          每次构建的交付留底：zip + 合集 PDF + build-info.json
+  ```
+  `site/` 与 zip 是同一份内容（finebi6.X 实测 1.1G + 991M），故 site 只留最新一份、不进留底。
+### Added
+- **`--label <名字>`**：给本次留底命名（专题包、不同 GIF 档等）。**命名的留底永不被自动清理**。同一条命令的 `--html` 与 `--pdf` 落进同一份留底；分两次跑传同一 `--label` 可合并到一处
+- **`--keep N`**（默认 3）：只保留最近 N 份**自动时间戳**留底，多余的删掉。删除逐条打印名字+体积（每份可达数 GB，不静默删）；`--keep 0` 关闭清理
+- **`build-info.json`**：每份留底记录时间/篇数/GIF 档/pack 数/体积/PDF 卷数 —— 回答"这是哪次建的、什么参数"
+### Fixed
+- **同秒构建撞标签**：时间戳只到秒，小产品构建不到 1 秒，两次连跑会撞名并**把两次构建静默并进同一份留底**（自测实际撞到）。撞名now加 `-2`/`-3` 后缀，保证每次调用各自成一份
+
 ## [2.9.0] - 2026-07-17
 ### Added
 - **`--refresh` 增量更新**：过去已抓的篇**永不重抓**，官方更新后离线包就停在旧版。现在每篇记 `src_hash`（标题+空白归一化后的正文源码指纹，在任何改写前取），`--refresh` 逐篇比对：未变的只花一次页面请求就短路（媒体/附件都不看），变了才重建记录。隐含 `--scrape`、会重取 toc（发现新增篇目），末次全量写顺带清掉 toc 里已移除的篇。老产物无 `src_hash`，首次 `--refresh` 会全部重建一次
@@ -107,6 +124,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.10.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.4...v2.8.0

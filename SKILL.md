@@ -116,6 +116,28 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 
 **抓取会很慢、可能超时（全量几十篇 + 素材压缩常超 2 分钟）——`--scrape` 已做断点续抓**：每抓完一篇就原子写回 `articles.json`，被打断也不丢；**重跑同一命令**会跳过已抓篇目、只接着抓剩下的（不再重复请求/解析）。若在受命令超时限制的环境（如某些自动化执行器）里跑，被打断属正常，直接再跑同一条命令直到"累计 N/N 篇、无剩余"。也可用 `--limit K` 把全量分多批（每批最多新抓 K 篇），让每次都落在超时窗口内。**上千篇产品**想提速可加 `--jobs N`（并发抓取+编码，请求仍按 `--delay` 全局节流）——但**并发成倍吃内存**（每 worker 可能跑一遍 GIF 两遍压 ~100MB），**内存受限的环境（如 1.5GB agent）保持 `--jobs 1` 或 2**，别贪多导致 OOM。`--html/--pdf` 是本地构建，通常很快。
 
+## 产物目录结构（多次构建也不乱）
+
+一个 `--base-dir` 可以放多个产品；**每个产品自成一个独立命名空间**：
+
+```
+<base-dir>/<product>/          ← 换产品不会互相覆盖
+├── cache/                     ← 抓取缓存：可复用、别手动动
+│   ├── toc.json  articles.json  failures.json
+│   ├── raw/  opt/  files/  pdf-pages/
+├── site/                      ← 最近一次 --html 的可浏览站点（覆盖式；丢了从 zip 解开）
+└── releases/<label>/          ← 每次构建的交付留底
+    ├── <product>.zip  <product>_合集[_卷N].pdf
+    └── build-info.json        ← 时间/篇数/GIF 档/PDF 卷数 —— 回答"这是哪次建的"
+```
+
+- **留底默认按时间戳**（`20260717-143205`）每次构建新建一份；`--keep N`（默认 3）只保留最近 N 份**自动**留底，多余的删掉并逐条打印（每份可达数 GB，不静默删）。`--keep 0` 关闭清理。
+- **`--label <名字>`** 给留底命名（如 `--label 快速入门专题`、`--label 全量-低压缩`）。**命名的留底永不被自动清理**——想长期留着就给它起名字。
+- 同一条命令里的 `--html` 与 `--pdf` 落进**同一份**留底；分两次跑想合并到一处就传同一个 `--label`。
+- `site/` 与 zip 是同一份内容（finebi6.X 实测 1.1G + 991M），所以 site 只留最新一份、不进留底。
+
+> **为什么每产品要独立一层**（血泪）：曾在同一个扁平目录先建 finedatalink、再建 finebi6.X，结果 `articles.json`/`toc.json`/`site/` 被静默覆盖，只有按产品命名的 zip 幸存，造成"两个包都在"的假象，实则前者数据已丢。现在结构上不可能了。
+
 ## 关键文件指引
 
 - `references/build-rules.md` — **权威构建规则**（HTML/PDF 全部细则、禁止项、验收标准）。改动行为前先读它。
@@ -133,4 +155,6 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 
 ## 版本与留底
 
-输出目录建议用 git 管理：`.gitignore` 排除可再生的大目录（`assets/ opt/ build/ frames/ raw/ *.zip`），只提交脚本 + `toc.json` + 规则 md；每个交付版本把 `产品.zip` 与合集 PDF 复制到 `releases/<日期>/`。重建前先备份现有合格产物，旧版不丢。
+留底已由脚本自动做（见上「产物目录结构」）：每次构建在 `<base-dir>/<product>/releases/<label>/` 留下 zip + 合集 PDF + `build-info.json`，无需手动复制备份；想长期保留某一份就用 `--label` 给它命名（命名的不会被 `--keep` 清掉）。
+
+若把工作目录纳入 git：`.gitignore` 排除可再生的大目录（`*/cache/ */site/ */releases/`），只提交脚本与规则 md。

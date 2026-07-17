@@ -16,9 +16,10 @@
 python scripts/archive.py --product dora --base-dir <该目录> --toc examples/dora/toc-demo-2.json --all
 ```
 
-产出：
-- `<目录>/site/`（SPA：`index.html` 外壳 + `assets/docs/pack-<k>.js` 正文分片包 + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）+ `dora.zip`：常驻可折叠目录树（点篇名在右侧切换正文、可拖拽调宽）、搜索框、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
-- `<目录>/dist/dora_合集.pdf`：按 toc 顺序合并、带嵌套书签。
+产出（都在 `<该目录>/dora/` 下——每产品独立一层）：
+- `dora/site/`（SPA：`index.html` 外壳 + `assets/docs/pack-<k>.js` 正文分片包 + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）：常驻可折叠目录树（点篇名在右侧切换正文、可拖拽调宽）、搜索框、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
+- `dora/releases/<时间戳>/`：`dora.zip` + `dora_合集.pdf`（按 toc 顺序合并、带嵌套书签）+ `build-info.json`。
+- `dora/cache/`：抓取缓存（toc/articles/raw/opt/files），重跑复用。
 
 ## 这两篇示范当初验证到的结论（参照）
 
@@ -27,4 +28,4 @@ python scripts/archive.py --product dora --base-dir <该目录> --toc examples/d
   `快速入门 ▸ 工作台介绍(p.1) / 行政考勤数据助手(p.5)`，点击跳转正确；GIF 转 ffmpeg 静帧 + 右上「动图·静帧」角标 + 黄框 + 图注。
 - doc-14（行政考勤数据助手）单篇含 5 个 GIF（合计 ~11.5MB，最大单个 4.7MB），是"GIF 体积大、必须压缩 + 转静帧"的典型样本。
 
-> 说明：HTML/PDF 的**成品文件**体积大且可由脚本随时再生，故不纳入样例/版本库；样例只保留稳定的 toc 与本说明。全量产物按 `SKILL.md` 的"版本与留底"放到 `releases/<日期>/`。
+> 说明：HTML/PDF 的**成品文件**体积大且可由脚本随时再生，故不纳入样例/版本库；样例只保留稳定的 toc 与本说明。成品的留底由脚本自动做（`<base-dir>/<product>/releases/<label>/`，见 `SKILL.md` 的"产物目录结构"）。
