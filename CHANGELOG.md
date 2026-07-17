@@ -4,6 +4,16 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.9.0] - 2026-07-17
+### Added
+- **`--refresh` 增量更新**：过去已抓的篇**永不重抓**，官方更新后离线包就停在旧版。现在每篇记 `src_hash`（标题+空白归一化后的正文源码指纹，在任何改写前取），`--refresh` 逐篇比对：未变的只花一次页面请求就短路（媒体/附件都不看），变了才重建记录。隐含 `--scrape`、会重取 toc（发现新增篇目），末次全量写顺带清掉 toc 里已移除的篇。老产物无 `src_hash`，首次 `--refresh` 会全部重建一次
+### Fixed
+- **图片下载不校验响应**：官方文章里存在死图链接，服务器返回 404 页 /「域名已弃用」HTML 页，旧代码不查状态码就把 548 字节 HTML 存成 `.png` 再喂给 ffmpeg（finebi6.X 实跑 22 个失败里 21 个是此因）。现在按 HTTP 状态码 + **魔数**（png/gif/jpg/webp/bmp/tiff）校验，非图片不落盘；`raw/` 里旧版本存进来的假图会被识别并重下（原先 `raw.exists()` 让它永久复用、重跑也修不好）
+- **ffmpeg 报错取反了方向**：`stderr[:600]` 截到的全是版本 banner，真正的错误在尾部 → 改 `[-600:]`。实测现在能拿到 `Invalid data found when processing input`
+### Changed
+- **PDF 分卷 `--pdf-max-mb`（默认 300，0=不分卷）**：超限按**顶层分类**分卷，边界只落在顶层分类之间（卷内书签树完整）；单个顶层分类自身超限则独占一卷。每卷独立 writer，峰值内存也只有一卷。起因：finebi6.X 实跑单体 `合集.pdf` **1.39GB**，多数阅读器打不开
+  > ⚠ **本项未验证**：测试环境 Edge `--print-to-pdf` 渲染失败，分卷逻辑一行没跑过。代码逻辑完整但**未经真机检验**，用前先小样验证（见 ROADMAP「PDF 阶段」）
+
 ## [2.8.1] - 2026-07-03
 ### Fixed
 - 还原官网正文的行内提示样式：`.ed_jinggao`(警告红) / `.ed_lujing`(路径) / `.ed_gongshi`(公式) / `.ed_sql` / `.ed_mulu` / `.ed_link` —— class 抓取时已保留，但 HTML_CSS/PDF_CSS 没定义，导致红色警告框等渲染成普通文字。已补齐全部 6 类到 HTML 与 PDF 模板
@@ -97,6 +107,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.9.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.0...v2.8.1
 [2.8.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.4...v2.8.0
 [2.7.4]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.7.3...v2.7.4

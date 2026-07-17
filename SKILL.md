@@ -58,6 +58,16 @@ python scripts/archive.py --product <slug> --base-dir <workdir> \
 
 > 前提：`raw/` 原图还在（抓取时保留、`.gitignore` 不删）。若只留了成品、`raw/` 已删，则只能重新 `--scrape`。PDF 用静帧、与 GIF 压缩比率无关，无需重建。
 
+### 已有离线包，想跟上官方更新（增量）
+
+**重跑 `--scrape` 不会重抓已抓过的篇**（那是断点续抓的设计），所以官方改了文章，离线包不会跟着变。要跟上官方更新用 `--refresh`：
+
+```
+python scripts/archive.py --product <slug> --base-dir <workdir> --refresh --html
+```
+
+逐篇比对原文指纹（`src_hash`）：**未变的篇只花一次页面请求就跳过**（不重下图、不重压 GIF），**变了的才重建**，官方新增的篇正常抓，官方已删的篇随之从 `articles.json` 清掉。跑完接 `--html`（和/或 `--pdf`）重建产物。首次对老产物跑 `--refresh` 会因为没有 `src_hash` 而全部重建一次，之后才增量。
+
 ## 为什么这么设计（务必先读，是血泪教训）
 
 这些坑都实测踩过，脚本已规避，改动时别破坏：
@@ -73,10 +83,10 @@ python scripts/archive.py --product <slug> --base-dir <workdir> \
 
 ```
 ①取目录树        → archive.py --fetch-toc （纯 requests，无需浏览器）→ toc.json
-②抓正文+图(脚本)  → archive.py --scrape  （toc 缺失会自动先取）
+②抓正文+图(脚本)  → archive.py --scrape  （toc 缺失会自动先取；--refresh 跟上官方更新）
 ③优化素材         → gif→压缩gif+静帧, png→webp/jpeg (archive.py 内置)
 ④建 HTML 站+ZIP   → archive.py --html （SPA 外壳 index.html + 正文片段 assets/docs/ + 搜索索引）
-⑤建合集 PDF       → archive.py --pdf
+⑤建合集 PDF       → archive.py --pdf  （超 --pdf-max-mb 按顶层分类分卷；⚠该分卷未验证）
 ```
 
 `toc.json` 是骨架：排序、PDF 书签层级、HTML 侧边栏全部以它为准。**全流程纯脚本，不再需要浏览器**（`archive.py --product <slug> --base-dir <workdir> --all` 一条命令从取树到成品）。

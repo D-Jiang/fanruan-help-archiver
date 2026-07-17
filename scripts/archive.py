@@ -12,7 +12,7 @@
 HTML 为 SPA：index.html 常驻外壳（目录树懒渲染 + 倒排搜索）；正文分片打包成 assets/docs/pack-<k>.js，
 点篇载对应 pack、注入 #view，每次只渲染一篇媒体。GIF 两遍法压缩；--jobs N 可并发（成倍吃内存）。
 """
-import argparse, json, os, re, shutil, subprocess, sys, time, html as htmllib
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, time, html as htmllib
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, unquote
 
@@ -121,7 +121,8 @@ def run_media(cmd, out_path, timeout=180):
     except subprocess.TimeoutExpired:
         raise RuntimeError(f"ffmpeg 超时（>{timeout}s）")
     if r.returncode != 0 or not out_path.exists() or out_path.stat().st_size == 0:
-        raise RuntimeError((r.stderr or r.stdout or b"")[:600].decode("utf-8", "ignore"))
+        # 取 stderr **尾部**——ffmpeg 头部是几百字节的版本 banner，真正的报错在最后
+        raise RuntimeError((r.stderr or r.stdout or b"")[-600:].decode("utf-8", "ignore"))
 
 def gif_scale(cfg):
     fps = getattr(cfg, "gif_fps", 10); gw = getattr(cfg, "gif_width", 1000)
@@ -151,6 +152,14 @@ def compress_gif(cfg, raw, optgif):
             pal.unlink()
         except FileNotFoundError:
             pass
+
+def sniff_image(head):
+    """魔数判断是否为常见图片（png/gif/jpg/webp/bmp/tiff）。官方文章里存在死图链接，
+    服务器对其返回 404/『域名已弃用』的 HTML 页——不校验就会把错误页存成 .png 再喂给
+    ffmpeg 失败（finebi6.X 实跑 21 例即此因）。head 传文件/响应前 16 字节即可。"""
+    return (head.startswith(b"\x89PNG") or head.startswith(b"GIF8") or head.startswith(b"\xff\xd8")
+            or (head[:4] == b"RIFF" and head[8:12] == b"WEBP")
+            or head.startswith(b"BM") or head[:4] in (b"II*\x00", b"MM\x00*"))
 
 def image_dims(ffprobe, path):
     r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0",
@@ -207,9 +216,11 @@ def write_json_atomic(path, obj):
     tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
     tmp.replace(path)
 
-def scrape_article(cfg, sess, site, did, title):
+def scrape_article(cfg, sess, site, did, title, old=None):
     """抓一篇：返回 (record 或 None, failures[])。fetch/parse 失败返回 None（下次重跑会再试）；
-    单张图/附件失败只记 failures、不影响整篇。素材已存在则复用（run_media/raw 都按存在跳过）。"""
+    单张图/附件失败只记 failures、不影响整篇。素材已存在则复用（run_media/raw 都按存在跳过）。
+    传 old（该篇上次的 record，--refresh 时）：抓到原文后先比 src_hash，没变**原样返回 old**
+    （调用方按 `rec is old` 识别未变），变了才走完整处理重建记录。"""
     from bs4 import BeautifulSoup
     fails = []
     url = f"{site}doc-view-{did}.html"
@@ -224,6 +235,11 @@ def scrape_article(cfg, sess, site, did, title):
         return None, [{"did": did, "stage": "parse", "error": "no content_1"}]
     for s in content.find_all(["script", "style"]):
         s.decompose()
+    # 原文指纹：标题 + 空白归一化后的正文源码（在任何改写之前取，两次抓取间稳定）
+    src_hash = hashlib.sha1((title + "\x00" + re.sub(r"\s+", " ", str(content)))
+                            .encode("utf-8")).hexdigest()[:16]
+    if old is not None and old.get("src_hash") == src_hash:
+        return old, fails                                  # 原文没变：整篇跳过（媒体/附件不再看）
 
     for im_i, im in enumerate(list(content.find_all("img"))):
         real = im.get("data-original") or im.get("src")
@@ -235,10 +251,21 @@ def scrape_article(cfg, sess, site, did, title):
         fname = os.path.basename(urlparse(iurl).path) or f"img-{did}-{im_i}"
         stem = os.path.splitext(fname)[0]
         raw = cfg.base / "raw" / f"doc-{did}" / fname
-        if not raw.exists() or raw.stat().st_size == 0:
+        cached = raw.exists() and raw.stat().st_size > 0
+        if cached:
+            with raw.open("rb") as fh:               # 只读 16 字节验魔数，大图不整读
+                cached = sniff_image(fh.read(16))
+            if not cached:
+                raw.unlink()                          # 旧版本存进来的 HTML 错误页假图，清掉重下
+        if not cached:
             try:
+                resp = sess.get(iurl, timeout=90)
+                body = resp.content
+                if resp.status_code != 200 or not sniff_image(body[:16]):
+                    snippet = body[:120].decode("utf-8", "ignore").strip()
+                    raise RuntimeError(f"非图片响应（HTTP {resp.status_code}，多为官方死链）: {snippet!r}")
                 raw.parent.mkdir(parents=True, exist_ok=True)
-                raw.write_bytes(sess.get(iurl, timeout=90).content)
+                raw.write_bytes(body)
             except Exception as e:
                 fails.append({"did": did, "img": iurl, "error": str(e)})
                 im.decompose(); continue
@@ -301,7 +328,7 @@ def scrape_article(cfg, sess, site, did, title):
             print(f"      · 大附件只留直链（>{ATTACH_LOCAL_MAX // 1048576}MB）: {fname}", flush=True)
     # 注：附件组件 .fj_list 多为 JS 动态加载，curl 通常取不到；如某产品附件只在 fj_list、
     #     正文无下载链接，需在浏览器步骤补抓其直链（见 references/fanruan-platform.md）。
-    return {"did": did, "title": title, "html": str(content)}, fails
+    return {"did": did, "title": title, "html": str(content), "src_hash": src_hash}, fails
 
 
 def stage_scrape(cfg):
@@ -327,18 +354,21 @@ def stage_scrape(cfg):
             done = {}
     limit = int(getattr(cfg, "limit", 0) or 0)  # 本次最多新抓多少篇（0=不限）
     jobs = max(1, int(getattr(cfg, "jobs", 1) or 1))
+    refresh = bool(getattr(cfg, "refresh", False))
 
-    todo = [(str(d), t) for d, t in articles if str(d) not in done]   # 未抓的，按 toc 顺序
+    # refresh 时已抓篇也进 todo（逐篇比原文哈希，未变只花一次页面请求）；否则只抓缺的
+    todo = [(str(d), t) for d, t in articles if refresh or str(d) not in done]   # 按 toc 顺序
     capped = 0
     if limit and len(todo) > limit:
         capped = len(todo) - limit
         todo = todo[:limit]
-    print(f"[scrape] 共 {len(articles)} 篇；已有 {len(done)} 篇可复用；本次抓 {len(todo)} 篇"
+    print((f"[refresh] 共 {len(articles)} 篇；逐篇比对原文哈希，检查 {len(todo)} 篇" if refresh else
+           f"[scrape] 共 {len(articles)} 篇；已有 {len(done)} 篇可复用；本次抓 {len(todo)} 篇")
           + (f"（并发 {jobs}）" if jobs > 1 else "") + "（断点续抓）", flush=True)
 
     results = dict(done)                         # did -> record（含已 done；最终按 toc 顺序输出）
     failures = []
-    new_n = [0]
+    new_n = [0]; upd_n = [0]; same_n = [0]
     lock = threading.Lock()
     tlock = threading.Lock(); next_t = [0.0]     # 全局请求节流：任意两次开抓至少隔 --delay
     def throttle():
@@ -353,15 +383,23 @@ def stage_scrape(cfg):
         return [results[str(d)] for d, _ in articles if str(d) in results]
     def handle(did, title):
         throttle()
-        rec, fails = scrape_article(cfg, sess, site, did, title)
+        old = done.get(str(did)) if refresh else None
+        rec, fails = scrape_article(cfg, sess, site, did, title, old=old)
         with lock:
             failures.extend(fails)
             if rec is None:
                 print(f"  doc-{did} 跳过（{(fails[0].get('error') if fails else 'err')}）", flush=True)
+            elif rec is old:
+                same_n[0] += 1                            # 原文未变，record 原样保留
             else:
-                results[str(did)] = rec; new_n[0] += 1
+                results[str(did)] = rec
                 write_json_atomic(art_path, ordered())    # 每篇即落盘（加锁，续跑/并发安全）
-                print(f"  [{new_n[0]}] doc-{did} {rec['title']} ✓（已落盘）", flush=True)
+                if old is not None:
+                    upd_n[0] += 1
+                    print(f"  doc-{did} {rec['title']} ↻ 官方有更新，已重建（已落盘）", flush=True)
+                else:
+                    new_n[0] += 1
+                    print(f"  [{new_n[0]}] doc-{did} {rec['title']} ✓（已落盘）", flush=True)
 
     if jobs == 1:
         for did, title in todo:
@@ -370,10 +408,14 @@ def stage_scrape(cfg):
         with ThreadPoolExecutor(max_workers=jobs) as ex:
             list(ex.map(lambda a: handle(*a), todo))
 
-    write_json_atomic(art_path, ordered())
+    write_json_atomic(art_path, ordered())      # 末次全量写：refresh 顺带清掉已从 toc 移除的篇目
     write_json_atomic(cfg.base / "failures.json", failures)
     total = len(ordered()); left = len(articles) - total
-    msg = f"[scrape] 本次新抓 {new_n[0]}、复用 {len(done)}；累计 {total}/{len(articles)} 篇，失败 {len(failures)}"
+    if refresh:
+        msg = (f"[refresh] 检查 {len(todo)} 篇：未变 {same_n[0]}、有更新 {upd_n[0]}、新增 {new_n[0]}；"
+               f"失败 {len(failures)}；累计 {total}/{len(articles)} 篇")
+    else:
+        msg = f"[scrape] 本次新抓 {new_n[0]}、复用 {len(done)}；累计 {total}/{len(articles)} 篇，失败 {len(failures)}"
     if left > 0:
         why = "受 --limit 限制" if capped and not failures else "未抓完（超时/失败）"
         msg += f"；还有 {left} 篇{why} —— 再次运行同一命令会自动跳过已抓篇目接着抓"
@@ -566,7 +608,9 @@ HTML_JS = """
       for(i=0;i<B.length&&shown<cap;i++,shown++) h+=row(B[i]);
       var total=T.length+B.length; if(total>cap) h+='<div class="sr-sep">… 共 '+total+' 条，仅列前 '+cap+'</div>';
       panel.innerHTML = h || '<div class="sr-none">无匹配</div>'; panel.hidden=false; }
-    function run(){ var raw=box.value.trim(); if(!raw){ panel.hidden=true; panel.innerHTML=''; return; } ensure(function(){ render(raw); }); }
+    function run(){ var raw=box.value.trim(); if(!raw){ panel.hidden=true; panel.innerHTML=''; return; }
+      if(!loaded){ panel.innerHTML='<div class="sr-none">正在加载搜索索引…</div>'; panel.hidden=false; }   // 索引是懒加载的（首次搜索才注入，大产品几 MB）
+      ensure(function(){ render(raw); }); }
     box.addEventListener('input', function(){ clearTimeout(timer); timer=setTimeout(run, 120); });   // 防抖
     box.addEventListener('focus', function(){ ensure(function(){}); });
     panel.addEventListener('click', function(e){ var a=e.target.closest('.sr'); if(!a)return; e.preventDefault();
@@ -855,43 +899,66 @@ def stage_pdf(cfg):
         except FileNotFoundError:
             pass
 
-    # 合并 + 嵌套书签
-    writer = PdfWriter(); start = {}; cur = 0
-    for rec in records:
-        did = rec["did"]
-        if did not in per_pdf:
-            continue
-        start[did] = cur
-        r = PdfReader(str(per_pdf[did]))
-        for p in r.pages:
-            writer.add_page(p)
-        cur += len(r.pages)
-
+    # 合并 + 嵌套书签；超过 --pdf-max-mb 按**顶层分类**分卷（finebi6.X 实跑单体 1.39GB，多数阅读器打不开）。
+    # 分卷边界只落在顶层分类之间——卷内书签树完整；单个顶层分类自身超上限则独占一卷（不往下拆）。
+    #
+    # ⚠⚠ 未验证（2026-07-17 v2.9.0）：写完后测试环境 Edge --print-to-pdf 两篇都没出 PDF，
+    #    以下分卷/书签逻辑**一行没跑过**。动它之前先拿 examples/dora/toc-demo-2.json 跑小样验证，
+    #    别当它是经过检验的代码。上游 Edge 渲染为何失败也还没查（疑似进程提前返回/需等文件落盘）。
     def avail(node):
         ids = []
-        if node.get("type") == "article" and node.get("did") in start:
+        if node.get("type") == "article" and node.get("did") in per_pdf:
             ids.append(node["did"])
         for ch in node.get("children", []):
             ids += avail(ch)
         return ids
 
-    def add_bm(node, parent):
-        ids = avail(node)
-        if not ids:
-            return
-        if node.get("type") == "article":
-            writer.add_outline_item(node["title"], start[node["did"]], parent=parent)
-        else:
-            bm = writer.add_outline_item(node["title"], start[ids[0]], parent=parent)
-            for ch in node.get("children", []):
-                add_bm(ch, bm)
+    budget = max(0, int(getattr(cfg, "pdf_max_mb", 300) or 0)) * 1048576   # 0 = 不分卷
+    groups, cur_roots, cur_bytes = [], [], 0
     for root in toc:
-        add_bm(root, None)
+        ids = avail(root)
+        if not ids:
+            continue
+        sz = sum(per_pdf[d].stat().st_size for d in ids)   # 单篇 PDF 体积之和 ≈ 合并后卷体积
+        if budget and cur_roots and cur_bytes + sz > budget:
+            groups.append(cur_roots); cur_roots, cur_bytes = [], 0
+        cur_roots.append(root); cur_bytes += sz
+        if budget and sz > budget:
+            print(f"  ⚠ 顶层分类「{root['title']}」自身超 {budget // 1048576}MB，独占一卷")
+            groups.append(cur_roots); cur_roots, cur_bytes = [], 0
+    if cur_roots:
+        groups.append(cur_roots)
 
-    out = dist / f"{cfg.product}_合集.pdf"
-    with open(out, "wb") as f:
-        writer.write(f)
-    print(f"[pdf] {cur} 页 -> {out}  ({out.stat().st_size/1048576:.1f}MB)")
+    multi = len(groups) > 1
+    for vi, roots in enumerate(groups, 1):
+        writer = PdfWriter(); start = {}; cur = 0        # 每卷独立 writer，峰值内存也只有一卷
+        for did in (d for r in roots for d in avail(r)):  # avail 即 toc 深度优先顺序
+            start[did] = cur
+            rd = PdfReader(str(per_pdf[did]))
+            for p in rd.pages:
+                writer.add_page(p)
+            cur += len(rd.pages)
+
+        def add_bm(node, parent):
+            ids = [d for d in avail(node) if d in start]
+            if not ids:
+                return
+            if node.get("type") == "article":
+                writer.add_outline_item(node["title"], start[node["did"]], parent=parent)
+            else:
+                bm = writer.add_outline_item(node["title"], start[ids[0]], parent=parent)
+                for ch in node.get("children", []):
+                    add_bm(ch, bm)
+        for root in roots:
+            add_bm(root, None)
+
+        out = dist / (f"{cfg.product}_合集_卷{vi}.pdf" if multi else f"{cfg.product}_合集.pdf")
+        with open(out, "wb") as f:
+            writer.write(f)
+        tag = f"卷{vi}/{len(groups)}: " if multi else ""
+        print(f"[pdf] {tag}{cur} 页 -> {out}  ({out.stat().st_size / 1048576:.1f}MB)")
+    if multi:
+        print(f"[pdf] 共 {len(groups)} 卷（单卷上限 {budget // 1048576}MB；--pdf-max-mb 0 可关分卷出单文件）")
 
 # ---------------- main ----------------
 
@@ -912,8 +979,14 @@ def main():
     ap.add_argument("--gif-colors", type=int, default=128, dest="gif_colors", help="GIF 调色板色数（默认 128，可 96/64 更小）")
     ap.add_argument("--recompress-gif", action="store_true", dest="recompress_gif",
                     help="已抓过后换 GIF 压缩比率：从 raw/ 原图按 --gif-* 重压 opt/gif/（不重抓），之后配 --html 重建")
+    ap.add_argument("--pdf-max-mb", type=int, default=300, dest="pdf_max_mb",
+                    help="PDF 合集单卷体积上限 MB，超过按顶层分类分卷（默认 300；0=不分卷出单文件。"
+                         "finebi6.X 实测不分卷单文件 1.39GB，多数阅读器打不开）")
     ap.add_argument("--fetch-toc", action="store_true", dest="fetch_toc",
                     help="用 requests 直接取目录树写 toc.json（端点在站点根 /core/data/jstree_<slug>.json，无需浏览器）")
+    ap.add_argument("--refresh", action="store_true",
+                    help="增量更新：重取 toc + 逐篇比对原文哈希，有变化才重建记录（未变篇只花一次页面请求；"
+                         "新增篇正常抓，toc 已移除的篇目随之清理）。隐含 --scrape，可配 --html/--pdf 重建产物")
     ap.add_argument("--scrape", action="store_true"); ap.add_argument("--html", action="store_true")
     ap.add_argument("--pdf", action="store_true"); ap.add_argument("--all", action="store_true")
     cfg = ap.parse_args()
@@ -925,13 +998,15 @@ def main():
     cfg.edge = find_edge(cfg.edge)
     if cfg.all:
         cfg.scrape = cfg.html = cfg.pdf = True
+    if cfg.refresh:
+        cfg.scrape = True                 # 增量更新是抓取阶段的一种模式
     if not (cfg.fetch_toc or cfg.scrape or cfg.recompress_gif or cfg.html or cfg.pdf):
-        print("指定 --fetch-toc / --scrape / --recompress-gif / --html / --pdf / --all 之一"); sys.exit(1)
+        print("指定 --fetch-toc / --scrape / --refresh / --recompress-gif / --html / --pdf / --all 之一"); sys.exit(1)
     if (cfg.scrape or cfg.pdf or cfg.recompress_gif) and not cfg.ffmpeg:
         print("找不到 ffmpeg，--ffmpeg 指定后重试"); sys.exit(1)
 
-    # 目录树：显式 --fetch-toc，或 scrape 时 toc.json 不存在则自动取（不再需要浏览器手动一步）
-    if cfg.fetch_toc or (cfg.scrape and not Path(cfg.toc).exists()):
+    # 目录树：显式 --fetch-toc、--refresh（要发现新增/移除的篇目）、或 scrape 时 toc.json 不存在则自动取
+    if cfg.fetch_toc or cfg.refresh or (cfg.scrape and not Path(cfg.toc).exists()):
         fetch_toc(cfg)
     if cfg.scrape:
         stage_scrape(cfg)
