@@ -127,7 +127,7 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 │   ├── raw/  opt/  files/  pdf-pages/
 ├── site/                      ← 最近一次 --html 的可浏览站点（覆盖式；丢了从 zip 解开）
 └── releases/<label>/          ← 每次构建的交付留底
-    ├── <product>.zip  <product>_合集[_卷N].pdf
+    ├── <product>_<label>.zip  <product>_合集[_卷N].pdf   ← zip 名带 label，拷出去也自描述
     └── build-info.json        ← 时间/篇数/GIF 档/PDF 卷数 —— 回答"这是哪次建的"
 ```
 

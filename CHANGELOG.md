@@ -6,6 +6,7 @@
 
 ## [2.11.0] - 2026-07-21
 ### Changed
+- **输出 zip 名带 label**：`<product>.zip` → `<product>_<label>.zip`（label 为时间戳或 `--label` 名，如 `dora_20260721-152631.zip`、`dora_快速入门专题.zip`）。拷出 `releases/` 后文件名仍自描述、不同构建不撞名；`build-info.json` 的 html 段也记下 zip 文件名
 - **`archive.py` 拆模块（行为不变的纯重构）**：1120 行的单文件按流水线阶段拆成 7 个平级模块（绝对 import，仍靠 `python scripts/archive.py` 直接跑，非包）：
   - `archive.py`（入口，只做 CLI + cfg 装配 + 调度）/ `common.py`（探测·原子写·目录布局/留底）/ `toc.py` / `media.py`（媒体+附件）/ `scrape.py` / `htmlsite.py` / `pdfbook.py`
   - **前端模板抽成真资产**：`HTML_CSS`/`HTML_JS`/`PDF_CSS` 三段内嵌字符串（211 行）移出为 `scripts/assets/site.css`、`site.js`、`pdf.css`，构建时内联进产物。好处：改样式/交互不碰 Python、`site.js` 可 `node --check` 直接校验、有语法高亮

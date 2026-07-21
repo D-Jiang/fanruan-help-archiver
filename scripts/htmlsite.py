@@ -184,12 +184,14 @@ def stage_html(cfg):
     (site / "assets" / "search-index.js").write_text(build_search_index(entries), encoding="utf-8")  # 倒排索引
 
     rel = release_dir(cfg)
-    zip_path = shutil.make_archive(str(rel / cfg.product), "zip", str(site))
+    # zip 名带上 label（时间戳或 --label）——拷出 releases/ 后文件名仍自描述、不同构建不撞名
+    zip_path = shutil.make_archive(str(rel / f"{cfg.product}_{cfg.label}"), "zip", str(site))
     idx_kb = (site / "index.html").stat().st_size / 1024
     avg_kb = (sum(psizes) / len(psizes) / 1024) if psizes else 0
     sidx_kb = (site / "assets" / "search-index.js").stat().st_size / 1024
     write_build_info(cfg, articles=len(records), html={
-        "packs": len(packs), "site_mb": round(dir_size(site) / 1048576, 1),
+        "packs": len(packs), "zip": Path(zip_path).name,
+        "site_mb": round(dir_size(site) / 1048576, 1),
         "zip_mb": round(Path(zip_path).stat().st_size / 1048576, 1),
         "search_index_kb": round(sidx_kb),
         "gif": {"fps": getattr(cfg, "gif_fps", 10), "width": getattr(cfg, "gif_width", 1000),

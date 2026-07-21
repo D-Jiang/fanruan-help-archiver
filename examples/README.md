@@ -18,7 +18,7 @@ python scripts/archive.py --product dora --base-dir <该目录> --toc examples/d
 
 产出（都在 `<该目录>/dora/` 下——每产品独立一层）：
 - `dora/site/`（SPA：`index.html` 外壳 + `assets/docs/pack-<k>.js` 正文分片包 + `assets/{img,gif,poster,files}/` + `assets/search-index.js`）：常驻可折叠目录树（点篇名在右侧切换正文、可拖拽调宽）、搜索框、GIF 静帧封面 + 「▶ 播放动图」点击播放、再点「■ 停止」释放。
-- `dora/releases/<时间戳>/`：`dora.zip` + `dora_合集.pdf`（按 toc 顺序合并、带嵌套书签）+ `build-info.json`。
+- `dora/releases/<时间戳>/`：`dora_<时间戳>.zip` + `dora_合集.pdf`（按 toc 顺序合并、带嵌套书签）+ `build-info.json`。
 - `dora/cache/`：抓取缓存（toc/articles/raw/opt/files），重跑复用。
 
 ## 这两篇示范当初验证到的结论（参照）
