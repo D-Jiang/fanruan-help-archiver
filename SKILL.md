@@ -143,7 +143,15 @@ python scripts/archive.py --product dora --base-dir <工作目录> --all
 - `references/build-rules.md` — **权威构建规则**（HTML/PDF 全部细则、禁止项、验收标准）。改动行为前先读它。
 - `references/fanruan-platform.md` — 站点结构详解（ExtJS 树、jstree JSON、data-original、`content_1.wordcut` 正文容器、URL 规律、各产品 slug），换产品或排查抓取问题时读它。
 - `scripts/build_toc.py` — 原始 jstree JSON 文件 → 嵌套 `toc.json`（退路/独立用；正常直接 `archive.py --fetch-toc` 取树，同一套转换逻辑已内置）。
-- `scripts/archive.py` — 端到端构建器（抓取→素材优化→HTML 站+ZIP→合集 PDF）。
+- `scripts/` 端到端构建器（按流水线阶段分模块，均平级同目录、绝对 import，靠 `python scripts/archive.py` 直接跑）：
+  - `archive.py` — **CLI 入口**：只做参数解析 + `cfg` 路径装配 + 按序调各 stage。想加命令行开关/改调度看这里。
+  - `common.py` — 工具探测（ffmpeg/Edge）、原子写、**输出目录布局与留底轮转**（`release_dir`/`prune_releases`/`build-info`）。
+  - `toc.py` — 取 jstree、转 `toc`、`flatten_articles`/`all_dids`。
+  - `media.py` — ffmpeg 压 GIF（两遍法）/转 webp/静帧、`sniff_image` 魔数校验、附件 `download_capped`。
+  - `scrape.py` — 阶段1 抓取：`scrape_article` + `stage_scrape`（断点续 / `--jobs` / `--refresh`）。
+  - `htmlsite.py` — 阶段2 HTML SPA + ZIP：目录树数据、倒排搜索、`page_shell`/`article_main`/`stage_html`。
+  - `pdfbook.py` — 阶段3 合集 PDF：单篇 print-to-pdf → pypdf 合并 + 嵌套书签 + 分卷（分卷未验证）。
+  - `assets/site.css`、`assets/site.js`、`assets/pdf.css` — **离线站/PDF 的前端样式与交互**（构建时内联进产物）。**改样式或前端逻辑直接改这三个文件**，Python 侧不用动；`site.js` 可用 `node --check` 直接校验。`site.js` 的分词逻辑须与 `htmlsite.search_tokens` 保持一致。
 - `examples/` — 真实样例：`dora/toc.json`（Dora 实跑的完整 51 篇目录树，可直接喂 `archive.py` 跑全量，也是"正确 toc 长什么样"的参照）、`dora/toc-demo-2.json`（两篇示范精简 toc，几十秒端到端验证整条链路）、`README.md`（Dora 参考运行的结论与复现命令）。换产品或验证链路时先看它。
 
 ## 验收（务必真机验证，需检查性能）

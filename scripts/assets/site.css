@@ -1,0 +1,55 @@
+*{box-sizing:border-box} html,body{margin:0}
+html{background:#fff}
+body{font-family:'Microsoft YaHei',sans-serif;color:#222;background:#fff}
+:root{color-scheme:light;--navw:300px}
+#nav{position:fixed;top:0;left:0;width:var(--navw);height:100vh;overflow:auto;background:#f7f8fa;border-right:1px solid #e5e7eb;padding:14px 10px;font-size:13px}
+#nav h2{font-size:15px;margin:2px 6px 10px}
+#nav h2 a{color:#2563eb;text-decoration:none}
+#search-wrap{position:relative;margin:0 6px 12px}
+#search-box{width:100%;padding:7px 10px;border:1px solid #d1d5db;border-radius:6px;font-size:13px;outline:none}
+#search-box:focus{border-color:#2563eb}
+#search-results{position:absolute;left:0;right:0;top:38px;max-height:62vh;overflow:auto;background:#fff;border:1px solid #e5e7eb;border-radius:6px;box-shadow:0 6px 24px rgba(0,0,0,.12);z-index:40;padding:4px}
+#search-results .sr{display:block;padding:6px 8px;border-radius:5px;text-decoration:none;color:#222}
+#search-results .sr:hover{background:#f1f5f9}
+#search-results .sr-t{display:block;color:#2563eb;font-weight:600;font-size:13px}
+#search-results .sr-s{display:block;color:#555;font-size:12px;margin-top:2px;line-height:1.4}
+#search-results .sr-sep{color:#9ca3af;font-size:11px;padding:6px 8px 2px;border-top:1px dashed #e5e7eb;margin-top:4px}
+#search-results .sr-none{color:#9ca3af;font-size:12px;padding:8px}
+#search-results mark{background:#fde68a;color:inherit}
+#tree details{margin:0}
+#tree summary{cursor:pointer;padding:3px 4px;border-radius:4px;font-weight:600;color:#111;user-select:none}
+#tree summary:hover{background:#eef2f7}
+#tree .kids{padding-left:14px}
+#tree a.art{display:block;color:#2563eb;text-decoration:none;padding:3px 6px;border-radius:4px;line-height:1.45}
+#tree a.art:hover{background:#eef2f7}
+#tree a.art.active{font-weight:700;background:#dbeafe}
+#tree .sep{color:#9ca3af;font-size:11px;margin:8px 4px}
+#drag{position:fixed;top:0;bottom:0;left:calc(var(--navw) - 3px);width:6px;cursor:col-resize;z-index:50}
+#drag:hover,#drag.dragging{background:rgba(37,99,235,.25)}
+body.resizing{cursor:col-resize;user-select:none}
+main{margin-left:var(--navw);padding:28px 48px;max-width:980px}
+main h1{font-size:24px;border-left:4px solid #2563eb;padding-left:10px}
+main img{max-width:100%;border:1px solid #eee;border-radius:6px;margin:8px 0}
+main mark.hit{background:#fde68a;color:inherit;padding:0 1px;border-radius:2px}
+.lead{color:#555;font-size:14px;line-height:1.8}
+.alist{columns:2;column-gap:32px;list-style:none;padding:0}
+.alist li{margin:5px 0;break-inside:avoid}
+.alist a{color:#2563eb;text-decoration:none}.alist a:hover{text-decoration:underline}
+.err{color:#b91c1c}
+table{border-collapse:collapse;margin:10px 0}td,th{border:1px solid #ccc;padding:4px 8px}
+code,pre{background:#f3f4f6;border-radius:4px}pre{padding:12px;overflow:auto}
+/* 官网正文里的行内高亮/提示 span（警告红、路径灰、公式绿、SQL青、目录紫、链接蓝）——class 抓取时已保留，还原官网样式 */
+.ed_link,.ed_lujing,.ed_gongshi,.ed_jinggao,.ed_sql,.ed_mulu{display:inline-block;text-indent:0;padding:0 4px}
+.ed_link{color:#1d7ece;text-decoration:underline}
+.ed_lujing{background:#f9f9f9;color:#78828c;font-size:13px}
+.ed_gongshi{background:#f9f9f9;color:#35A07A;font-size:13px}
+.ed_jinggao{background:#FFF8F8;border:1px solid #FFEBEB;color:#dc4646;font-size:14px}
+.ed_sql{background:#f9f9f9;color:#1bc1b5;font-size:13px}
+.ed_mulu{color:#7d65ba;font-size:13px}
+.vplay{position:relative;display:inline-block;margin:8px 0;max-width:100%}
+.vplay .vposter{display:block;max-width:100%;border:1px solid #eee;border-radius:6px}
+.vplay-btn{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(17,24,39,.66);color:#fff;border:none;border-radius:40px;padding:9px 18px;font-size:14px;cursor:pointer}
+.vplay-btn:hover{background:rgba(17,24,39,.84)}
+.vplay.played .vplay-btn{left:auto;right:8px;top:8px;transform:none;padding:5px 12px;font-size:12px}
+.vplay::after{content:"GIF 动图";position:absolute;top:8px;right:8px;background:rgba(234,88,12,.92);color:#fff;font-size:11px;padding:1px 8px;border-radius:9px;pointer-events:none}
+.vplay.played::after{display:none}.gifvid{display:block;max-width:100%;border:1px solid #eee;border-radius:6px}

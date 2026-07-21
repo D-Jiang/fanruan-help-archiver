@@ -79,7 +79,7 @@ site/
 7. **目录树宽度可调**：右缘 `#drag` 手柄拖拽改 `--navw`（CSS 变量，clamp 180–640px），`localStorage` 记忆，双击复位 300px。
 8. **打包**：`shutil.make_archive("<product>", "zip", "site")` → 只发这一个 zip；解压双击 `index.html` 即用。
 
-CSS / JS（内联）：见 `scripts/archive.py` 里的 `HTML_CSS` 与 `HTML_JS`。
+CSS / JS：是真前端资产 `scripts/assets/site.css` 与 `scripts/assets/site.js`（构建时由 `htmlsite.page_shell` 内联进 `index.html`）。**改样式/交互直接改这两个文件**；`site.js` 可 `node --check` 直接校验，其分词逻辑须与 `htmlsite.search_tokens` 保持一致。
 
 ## B. 合集 PDF
 

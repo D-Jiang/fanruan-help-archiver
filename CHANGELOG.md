@@ -4,6 +4,14 @@
 
 > 说明：**v1** 是早期在别处构建、后弃用的方案；从 **v2** 起为当前 skill 形态（抓取 help.fanruan.com 文档 → 离线 SPA HTML 站 + 带书签 PDF）。
 
+## [2.11.0] - 2026-07-21
+### Changed
+- **`archive.py` 拆模块（行为不变的纯重构）**：1120 行的单文件按流水线阶段拆成 7 个平级模块（绝对 import，仍靠 `python scripts/archive.py` 直接跑，非包）：
+  - `archive.py`（入口，只做 CLI + cfg 装配 + 调度）/ `common.py`（探测·原子写·目录布局/留底）/ `toc.py` / `media.py`（媒体+附件）/ `scrape.py` / `htmlsite.py` / `pdfbook.py`
+  - **前端模板抽成真资产**：`HTML_CSS`/`HTML_JS`/`PDF_CSS` 三段内嵌字符串（211 行）移出为 `scripts/assets/site.css`、`site.js`、`pdf.css`，构建时内联进产物。好处：改样式/交互不碰 Python、`site.js` 可 `node --check` 直接校验、有语法高亮
+  - 前端 CJK 分词正则由 Python 转义态 `一-鿿` 落成字面 `[一-鿿]`，与 `htmlsite.search_tokens` 写法一致（同一范围，输出等价）
+- 验证：23 项端到端布局测试 + 8 项模块单测全绿；生成的 `index.html` 内联 JS 过 `node --check`、CJK 正则无损、CSS/JS 正确内联
+
 ## [2.10.0] - 2026-07-17
 ### Changed
 - **产物目录结构化（不兼容旧布局）**：过去 base-dir 是一个扁平共享命名空间，`site/`/`dist/`/`raw/`/`opt/`/`articles.json`/`toc.json` 全挤在一层且**不按产品区分** —— 换个产品再构建会把前一个的数据**静默覆盖**，只有按产品命名的 zip 幸存，造成"两个包都在"的假象（实跑现场：`finedatalink.zip` 304M 成了孤儿，其 articles/toc/site 早被 finebi6.X 覆盖）。现在：
@@ -124,6 +132,7 @@
 - 动图改为**压缩 GIF + 点击播放、再点停止释放**（降分辨率/帧率 + 调色板重编，仍是动图）
 - **搜索**：标题匹配优先、正文其次（带摘要）；索引用 `<script>` 注入（规避 `file://` 下 `fetch` 被同源策略拦截）
 
+[2.11.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.10.0...v2.11.0
 [2.10.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.9.0...v2.10.0
 [2.9.0]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.1...v2.9.0
 [2.8.1]: https://github.com/D-Jiang/fanruan-help-archiver/compare/v2.8.0...v2.8.1
