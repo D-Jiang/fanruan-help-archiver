@@ -63,6 +63,15 @@ def write_json_atomic(path, obj):
 def dir_size(p):
     return sum(f.stat().st_size for f in Path(p).rglob("*") if f.is_file())
 
+def load_articles(cfg):
+    """读 articles.json；没有就报人话（而不是裸 FileNotFoundError 堆栈）。
+    --html/--pdf 都依赖抓取产物，忘了先 --scrape 是最常见的误用。"""
+    if not cfg.articles.exists():
+        raise SystemExit(f"[build] 找不到 {cfg.articles} —— 请先抓取：\n"
+                         f"  python scripts/archive.py --product {cfg.product} "
+                         f"--base-dir <工作目录> --scrape")
+    return json.loads(cfg.articles.read_text(encoding="utf-8"))
+
 def release_dir(cfg):
     """本次构建的留底目录。label 在 main() 里**每次调用只算一次**，所以同一条命令里
     --html 与 --pdf 会落进同一个留底；分两次跑则各自成一份（要合并就显式传同一个 --label）。"""

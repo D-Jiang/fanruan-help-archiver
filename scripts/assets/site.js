@@ -9,20 +9,7 @@
   var LANDING = view.innerHTML;
   var BASE_TITLE = document.title;
 
-  // ---- 动图：点击播放压缩 GIF；再点停止并移除，释放解码内存（委托，注入新片段后仍生效）----
-  document.addEventListener('click', function(e){
-    var b = e.target.closest && e.target.closest('.vplay-btn'); if(!b) return;
-    var f = b.closest('.vplay'); if(!f) return;
-    if(f.dataset.on){
-      var g=f.querySelector('.gifvid'); if(g)g.remove();
-      var p=f.querySelector('.vposter'); if(p)p.style.display='';
-      f.classList.remove('played'); delete f.dataset.on; b.innerHTML='&#9654; 播放动图'; return;
-    }
-    f.dataset.on='1';
-    var img=document.createElement('img'); img.src=f.dataset.gif; img.className='gifvid'; img.decoding='async'; img.alt='动图';
-    var p=f.querySelector('.vposter'); if(p)p.style.display='none';
-    f.classList.add('played'); b.innerHTML='&#9632; 停止'; f.appendChild(img);
-  });
+  // 动图不再内联播放/停止：改为点击打开放大层看动画（见下方 lightbox），关闭即释放，内存等价。
 
   // ---- 目录树：懒渲染（上千节点不一次性进 DOM；顶层先建，展开分类才建其子）----
   function makeNode(node, depth){
@@ -32,7 +19,7 @@
     var s=document.createElement('summary'); s.textContent=node.t; det.appendChild(s);
     var kids=document.createElement('div'); kids.className='kids'; det.appendChild(kids);
     det.addEventListener('toggle', function(){ if(det.open && !det._built) populate(det); });
-    if(depth===0){ det.open=true; populate(det); }       // 顶层默认展开一层
+    // 默认全折叠：只有当前所看文章的祖先路径才由 reveal() 展开（不再顶层默认展开一层）
     return det;
   }
   function populate(det){ det._built=true; var f=document.createDocumentFragment();
@@ -71,8 +58,8 @@
       view.innerHTML = html || '<p class="err">未能加载该文章片段（doc-'+did+'）。</p>';
       window.scrollTo(0,0); setActive(did);
       var h1=view.querySelector('h1'); document.title=(h1?h1.textContent+' · ':'')+BASE_TITLE;
-      if(q) highlight(view, q); }); }
-  function showLanding(){ view.innerHTML=LANDING; window.scrollTo(0,0); var a=tree.querySelector('a.art.active'); if(a)a.classList.remove('active'); document.title=BASE_TITLE; }
+      if(q) highlight(view, q); buildCatalog(); }); }
+  function showLanding(){ view.innerHTML=LANDING; window.scrollTo(0,0); var a=tree.querySelector('a.art.active'); if(a)a.classList.remove('active'); document.title=BASE_TITLE; buildCatalog(); }
   function route(initial){ var h=location.hash.replace(/^#/,''), m=h.match(/^doc-(.+)$/);
     if(m){ showDoc(m[1], window.__pendingQ); window.__pendingQ=null; } else if(initial || h===''){ showLanding(); } }
   window.addEventListener('hashchange', function(){ route(false); });
@@ -114,16 +101,92 @@
   })();
 
   // ---- 侧栏宽度可拖拽 + 记忆（拖右缘手柄；双击复位 300px）----
+  // 拖动时**只移动一条参考线**（position:fixed，纯合成、不触发正文/目录树重排），
+  // **松手才应用一次 --navw**（只重排一次）——避免大文章里每帧重排导致的卡顿。
   (function(){ var drag=document.getElementById('drag'); if(!drag)return; var KEY='fr_navw', MIN=180, MAX=640;
-    function setW(w){ document.documentElement.style.setProperty('--navw', Math.max(MIN,Math.min(MAX,w))+'px'); }
+    function clamp(w){ return Math.max(MIN, Math.min(MAX, w)); }
+    function setW(w){ document.documentElement.style.setProperty('--navw', clamp(w)+'px'); }
     try{ var w=localStorage.getItem(KEY); if(w) setW(parseInt(w,10)); }catch(e){}
-    var on=false;
-    drag.addEventListener('mousedown', function(e){ on=true; drag.classList.add('dragging'); document.body.classList.add('resizing'); e.preventDefault(); });
-    window.addEventListener('mousemove', function(e){ if(on) setW(e.clientX); });
-    window.addEventListener('mouseup', function(){ if(!on)return; on=false; drag.classList.remove('dragging'); document.body.classList.remove('resizing');
-      try{ localStorage.setItem(KEY, parseInt(getComputedStyle(document.documentElement).getPropertyValue('--navw'),10)); }catch(e){} });
-    drag.addEventListener('dblclick', function(){ setW(300); try{localStorage.setItem(KEY,300);}catch(e){} });
+    var guide=document.createElement('div'); guide.id='drag-guide'; document.body.appendChild(guide);
+    var on=false, curX=300;
+    drag.addEventListener('mousedown', function(e){ on=true; curX=clamp(e.clientX);
+      guide.style.left=curX+'px'; guide.classList.add('on');
+      drag.classList.add('dragging'); document.body.classList.add('resizing'); e.preventDefault(); });
+    window.addEventListener('mousemove', function(e){ if(!on) return; curX=clamp(e.clientX); guide.style.left=curX+'px'; });
+    window.addEventListener('mouseup', function(){ if(!on) return; on=false;
+      guide.classList.remove('on'); drag.classList.remove('dragging'); document.body.classList.remove('resizing');
+      setW(curX);                                    // 只在松手时重排一次
+      window.dispatchEvent(new Event('resize'));     // 侧栏变宽可能挤掉小目录，重判一次
+      try{ localStorage.setItem(KEY, clamp(curX)); }catch(e){} });
+    drag.addEventListener('dblclick', function(){ setW(300); window.dispatchEvent(new Event('resize'));
+      try{ localStorage.setItem(KEY, 300); }catch(e){} });
   })();
+
+  // ---- 点击放大（lightbox）：正文静态图 art-img + 动图（放大层里播放动画）；滚轮缩放 1×~8× ----
+  var lb=document.createElement('div'); lb.id='lightbox';
+  var lbClose=document.createElement('span'); lbClose.className='lb-close'; lbClose.innerHTML='&times;';
+  var lbImg=document.createElement('img'); lbImg.alt='放大图';
+  lb.appendChild(lbClose); lb.appendChild(lbImg); document.body.appendChild(lb);
+  var lbScale=1;
+  function setScale(s){ lbScale=Math.max(1, Math.min(8, s));
+    lbImg.style.transform='scale('+lbScale+')'; lbImg.style.cursor=lbScale>1?'zoom-out':'default'; }
+  function openLb(src){ lbImg.style.transformOrigin='center center'; setScale(1); lbImg.src=src; lb.classList.add('on'); }
+  function closeLb(){ lb.classList.remove('on'); lbImg.src=''; setScale(1); }   // 关闭即卸载动图，释放解码内存
+  document.addEventListener('click', function(e){
+    if(!e.target.closest) return;
+    var im=e.target.closest('#view img.art-img');
+    // 官方正文里有图片被 <a> 包着当跳转缩略图用（实测 400 篇里 43 处）——那种点了应当跳转，
+    // 不弹放大层，否则会同时触发跳转+放大。链接优先。
+    if(im && !im.closest('a')){ openLb(im.src); return; }    // 静态图 → 放大
+    var vp=e.target.closest('#view .vplay');
+    if(vp){ openLb(vp.dataset.gif); return; }                // 动图（含按钮/静帧任意处）→ 放大看动画
+    if(e.target.closest('#lightbox')) closeLb();             // 点放大层空白/关闭钮 → 关闭
+  });
+  lb.addEventListener('wheel', function(e){ e.preventDefault();   // 滚轮向光标处缩放
+    var r=lbImg.getBoundingClientRect();
+    lbImg.style.transformOrigin=(((e.clientX-r.left)/r.width)*100)+'% '+(((e.clientY-r.top)/r.height)*100)+'%';
+    setScale(lbScale + (e.deltaY<0?0.3:-0.3));
+  }, {passive:false});
+  document.addEventListener('keydown', function(e){ if(e.key==='Escape') closeLb(); });
+
+  // ---- 文章内小目录（仿官方 catalog）：扫注入片段的 h2/h3（已带 id）建右浮目录 + 滚动高亮当前节 ----
+  var catalog=document.createElement('aside'); catalog.id='catalog'; document.body.appendChild(catalog);
+  var catItems=[];                                     // [{li, target}]
+  var CAT_SPACE=250, MAIN_MIN=560;                     // 目录占位宽 / 正文最小可读宽
+  // 目录是 position:fixed（不占布局），所以必须由 JS 判断"放不放得下"：
+  // 可用宽 = 视口 - 侧栏 - 目录占位；不够正文最小宽就不显示（否则正文会被目录压住）。
+  // body.has-catalog 会让 main 加 margin-right 让位（见 site.css）。
+  function catalogFits(){
+    var navw=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--navw'),10)||300;
+    return (window.innerWidth - navw - CAT_SPACE) >= MAIN_MIN;
+  }
+  function applyCatalogVis(){
+    var show=catItems.length>=2 && catalogFits();
+    catalog.classList.toggle('on', show);
+    document.body.classList.toggle('has-catalog', show);
+  }
+  window.addEventListener('resize', applyCatalogVis);
+  function buildCatalog(){
+    catItems=[]; catalog.innerHTML='';
+    var hs=view.querySelectorAll('h2, h3');
+    if(hs.length<2){ applyCatalogVis(); return; }                // 标题太少不显目录
+    var head=document.createElement('div'); head.className='ct-h'; head.textContent='本页目录'; catalog.appendChild(head);
+    var ul=document.createElement('ul');
+    for(var i=0;i<hs.length;i++){ (function(hd, i){
+      if(!hd.id) hd.id='sec-'+i;
+      var li=document.createElement('li'); if(hd.tagName==='H3') li.className='lv3';
+      var a=document.createElement('a'); a.href='#'+hd.id; a.textContent=hd.textContent;
+      a.title=hd.textContent;
+      a.addEventListener('click', function(e){ e.preventDefault(); hd.scrollIntoView({behavior:'smooth', block:'start'}); });
+      li.appendChild(a); ul.appendChild(li); catItems.push({li:li, target:hd});
+    })(hs[i], i); }
+    catalog.appendChild(ul); applyCatalogVis(); spy();
+  }
+  function spy(){ if(!catItems.length) return; var cur=0;
+    for(var i=0;i<catItems.length;i++){ if(catItems[i].target.getBoundingClientRect().top<=80) cur=i; }
+    for(var i=0;i<catItems.length;i++){ catItems[i].li.classList.toggle('cur', i===cur); } }
+  var spyTick=false;
+  window.addEventListener('scroll', function(){ if(catItems.length && !spyTick){ spyTick=true; requestAnimationFrame(function(){ spy(); spyTick=false; }); } });
 
   route(true);
 })();

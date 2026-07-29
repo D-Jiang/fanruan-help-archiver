@@ -7,11 +7,9 @@
 import json, shutil, subprocess, html as htmllib
 from pathlib import Path
 
-from common import release_dir, write_build_info, prune_releases
+from common import release_dir, write_build_info, prune_releases, load_articles
 from media import image_dims
-
-# PDF 打印样式（真前端资产；改样式改 scripts/assets/pdf.css）
-PDF_CSS = (Path(__file__).resolve().parent / "assets" / "pdf.css").read_text(encoding="utf-8")
+from htmlsite import asset          # 前端资产惰性读取（缺文件时报人话，且不在 import 期崩）
 
 def stage_pdf(cfg):
     from bs4 import BeautifulSoup
@@ -19,9 +17,10 @@ def stage_pdf(cfg):
     if not cfg.edge:
         print("[pdf] 找不到 Edge/Chrome，--edge 指定后重试"); return
     toc = json.loads(Path(cfg.toc).read_text(encoding="utf-8"))
-    records = json.loads(cfg.articles.read_text(encoding="utf-8"))
+    records = load_articles(cfg)
     build = cfg.pdfpages; build.mkdir(parents=True, exist_ok=True)   # 单篇 PDF 是缓存（续跑复用）
     dist = release_dir(cfg)                                          # 合集 PDF 是交付物 -> 留底目录
+    pdf_css = asset("pdf.css")                                       # 惰性读，只在真建 PDF 时才要求文件在
 
     def fileuri(p):
         return Path(p).resolve().as_uri()
@@ -58,7 +57,7 @@ def stage_pdf(cfg):
             if a.has_attr("data-attach-local"):
                 del a["data-attach-local"]
         htmlf = build / f"_pdf_{did}.html"
-        htmlf.write_text(f'<!doctype html><meta charset="utf-8"><style>{PDF_CSS}</style>'
+        htmlf.write_text(f'<!doctype html><meta charset="utf-8"><style>{pdf_css}</style>'
                          f'<h1>{htmllib.escape(rec["title"])}</h1>{c}', encoding="utf-8")
         outpdf = build / f"doc-{did}.pdf"
         if not outpdf.exists():

@@ -13,15 +13,22 @@ import json, re, shutil, html as htmllib
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 
-from common import dir_size, release_dir, write_build_info, prune_releases
+from common import dir_size, release_dir, write_build_info, prune_releases, load_articles
 from toc import flatten_articles, all_dids
 
 DOCS_PER_PACK = 50      # 正文片段分片打包：每个 pack 合并多少篇（减少文件数；点一篇载整个 pack）
 
-# 外壳的前端资产（构建时内联进 index.html）；改样式/交互改这两个文件即可，Python 侧不用动
+# 外壳的前端资产（构建时内联进 index.html）；改样式/交互改这两个文件即可，Python 侧不用动。
+# **惰性读取**：不在 import 期读盘——否则少了 assets/ 连 --fetch-toc、--scrape 这些
+# 根本不碰模板的命令都会在启动时崩（且是裸 pathlib 堆栈）。只有真要建站时才读，并报人话。
 _ASSETS = Path(__file__).resolve().parent / "assets"
-HTML_CSS = (_ASSETS / "site.css").read_text(encoding="utf-8")
-HTML_JS = (_ASSETS / "site.js").read_text(encoding="utf-8")
+
+def asset(name):
+    p = _ASSETS / name
+    if not p.exists():
+        raise SystemExit(f"[html] 缺少前端资产 {p} —— 构建 HTML 站需要 scripts/assets/ 下的 "
+                         f"site.css/site.js/pdf.css。若是拷贝脚本到别处运行，请把整个 scripts/ 目录（含 assets/）一起拷。")
+    return p.read_text(encoding="utf-8")
 
 def build_tree_data(nodes):
     # 目录树「数据」（供前端懒渲染，上千节点不一次性进 DOM）：
@@ -80,7 +87,7 @@ def page_shell(cfg, tree_json, pack_json, view_html):
     # __PACK__[did]=pack 号，供 ensureDoc 点篇时找对应 pack-<k>.js。
     return ("<!doctype html><html lang=\"zh\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-            f"<title>{htmllib.escape(cfg.product)} 帮助文档</title><style>{HTML_CSS}</style></head><body>"
+            f"<title>{htmllib.escape(cfg.product)} 帮助文档</title><style>{asset('site.css')}</style></head><body>"
             f"<div id=\"nav\"><h2><a href=\"#\">{htmllib.escape(cfg.product)} · 目录</a></h2>"
             "<div id=\"search-wrap\"><input id=\"search-box\" type=\"search\" "
             "placeholder=\"搜索标题 / 正文…\" autocomplete=\"off\">"
@@ -91,7 +98,7 @@ def page_shell(cfg, tree_json, pack_json, view_html):
             # 内联脚本里 </（如标题含 </script>）会提前闭合 <script>，转义成 <\\/ 防注入/破页
             f"<script>window.__TREE__={tree_json.replace('</', '<\\/')};"
             f"window.__PACK__={pack_json.replace('</', '<\\/')};</script>"
-            f"<script>{HTML_JS}</script></body></html>")
+            f"<script>{asset('site.js')}</script></body></html>")
 
 
 def article_main(cfg, rec, did_set):
@@ -103,9 +110,10 @@ def article_main(cfg, rec, did_set):
     for im in c.select("img.art-img"):
         im["src"] = "assets/" + im["data-img"]
         im["loading"] = "lazy"; im["decoding"] = "async"
-        for a in ("data-img", "data-jpg", "class"):
+        for a in ("data-img", "data-jpg"):
             if im.has_attr(a):
                 del im[a]
+        im["class"] = "art-img"          # 保留 class：供 site.css 画框、site.js lightbox 定位（PDF 另读原始 html，不受影响）
     for fig in c.select("figure.art-gif"):           # 静帧封面 + 「播放/停止」按钮，点击才加载 GIF
         gif = "assets/" + fig["data-gif"]; poster = "assets/" + fig["data-poster"]
         fig.clear()
@@ -115,7 +123,7 @@ def article_main(cfg, rec, did_set):
         img = c.new_tag("img"); img["class"] = "vposter"; img["src"] = poster
         img["loading"] = "lazy"; img["decoding"] = "async"; img["alt"] = "动图静帧"
         btn = c.new_tag("button"); btn["type"] = "button"; btn["class"] = "vplay-btn"
-        btn.string = "▶ 播放动图"
+        btn.string = "🔍 放大看动图"        # 点动图=打开放大层看动画（site.js），不再内联播放
         fig.append(img); fig.append(btn)
     rewrite_links(c, cfg.product, did_set)
     for a in c.select("a[data-attach-local]"):        # 小附件 -> 本地副本，可离线下载
@@ -145,7 +153,7 @@ def build_landing(cfg, toc, present):
 
 def stage_html(cfg):
     toc = json.loads(Path(cfg.toc).read_text(encoding="utf-8"))
-    records = json.loads(cfg.articles.read_text(encoding="utf-8"))
+    records = load_articles(cfg)
     did_set = all_dids(toc)
     site = cfg.site                                   # 覆盖式：只留最新一份可浏览站点（留底看 releases/）
     if site.exists():
@@ -199,4 +207,9 @@ def stage_html(cfg):
     print(f"[html] SPA：index 外壳 {idx_kb:.0f}KB（含目录树+分片映射）+ {len(records)} 篇 → {len(packs)} 个 pack"
           f"(assets/docs/，均 {avg_kb:.0f}KB) + 倒排搜索索引 {sidx_kb:.0f}KB -> {site}")
     print(f"[html] 打包 -> {zip_path}")
+    # 体积守卫：片段本该只是文本（素材一律外链）。某个 pack >8MB 几乎必然是误把素材 base64 内嵌了，
+    # 那正是 build-rules 的禁止项（单文件 base64 版实测会卡死弱机）。这是验收标准之一，别删。
+    big = [pk for pk, s in zip(packs, psizes) if s > 8 * 1048576]
+    if big:
+        print(f"  ⚠ 这些 pack >8MB，检查是否误内嵌了 base64（应外链）: {big}")
     prune_releases(cfg)
